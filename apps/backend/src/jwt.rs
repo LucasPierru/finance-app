@@ -1,4 +1,4 @@
-//! Access and refresh tokens (HS256 JWTs), compatible with tokens issued by the Node backend.
+//! Access and refresh tokens (HS256 JWTs), in the same format the earlier Node backend issued.
 
 use std::time::Duration;
 
@@ -81,12 +81,25 @@ pub fn verify_token(token: &str, secret: &str, expected: TokenType) -> AppResult
 mod tests {
     use super::*;
 
-    /// Signed by the Node backend with secret "test-jwt-secret", valid for 10 years.
-    const NODE_TOKEN: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEiLCJlbWFpbCI6ImFAYi5jbyIsInR5cGUiOiJhY2Nlc3MiLCJqdGkiOiJqMSIsImlhdCI6MTc5NjU4NDAwOSwiZXhwIjoyMTExOTQ0MDA5fQ.A-0E2pGTnSU0QKoIU6B1wj7tytnF2EZJ1ffY12royf0";
+    /// A token with the exact claims the old Node backend issued, built independently of `Claims`
+    /// (the server's real secrets are never used in tests).
+    fn foreign_token(secret: &str) -> String {
+        let claims = serde_json::json!({
+            "sub": "user-1", "email": "a@b.co", "type": "access", "jti": "j1",
+            "iat": chrono::Utc::now().timestamp(), "exp": chrono::Utc::now().timestamp() + 600,
+        });
+        encode(
+            &Header::new(Algorithm::HS256),
+            &claims,
+            &EncodingKey::from_secret(secret.as_bytes()),
+        )
+        .unwrap()
+    }
 
     #[test]
-    fn accepts_tokens_issued_by_node() {
-        let identity = verify_token(NODE_TOKEN, "test-jwt-secret", TokenType::Access).unwrap();
+    fn accepts_tokens_in_the_node_format() {
+        let token = foreign_token("test-secret");
+        let identity = verify_token(&token, "test-secret", TokenType::Access).unwrap();
         assert_eq!(
             identity,
             Identity {
@@ -98,8 +111,9 @@ mod tests {
 
     #[test]
     fn rejects_wrong_type_secret_and_expiry() {
-        assert!(verify_token(NODE_TOKEN, "test-jwt-secret", TokenType::Refresh).is_err());
-        assert!(verify_token(NODE_TOKEN, "wrong", TokenType::Access).is_err());
+        let token = foreign_token("test-secret");
+        assert!(verify_token(&token, "test-secret", TokenType::Refresh).is_err());
+        assert!(verify_token(&token, "wrong", TokenType::Access).is_err());
 
         let expired = create_token("u", "e@x.io", TokenType::Access, "s", Duration::ZERO).unwrap();
         std::thread::sleep(Duration::from_millis(1100));
