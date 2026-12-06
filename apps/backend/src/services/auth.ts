@@ -53,12 +53,17 @@ async function issueSession(user: User, queryable: Queryable = pool): Promise<Au
   };
 }
 
-export async function requestEmailCode(rawEmail: string): Promise<void> {
-  const email = normalizeEmail(rawEmail);
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-  if (!email || !email.includes("@")) {
+function assertValidEmail(email: string): void {
+  if (!email || !EMAIL_RE.test(email)) {
     throw new AppError(400, "A valid email address is required");
   }
+}
+
+export async function requestEmailCode(rawEmail: string): Promise<void> {
+  const email = normalizeEmail(rawEmail);
+  assertValidEmail(email);
 
   const user = await findOrCreateUserByEmail(email);
   const code = generateVerificationCode();
@@ -77,9 +82,7 @@ function normalizeRegisterInput(input: { email: string; name: string; phone: str
   const phone = input.phone.trim();
   const birthDate = input.birthDate.trim();
 
-  if (!email || !email.includes("@")) {
-    throw new AppError(400, "A valid email address is required");
-  }
+  assertValidEmail(email);
 
   if (!name) {
     throw new AppError(400, "Name is required");

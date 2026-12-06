@@ -1,4 +1,5 @@
 import { Router, type Request } from "express";
+import rateLimit from "express-rate-limit";
 import { clearAuthCookies, getRefreshTokenFromCookies, setAuthCookies } from "@lib/auth-cookies";
 import { getAuthenticatedUser, requireAuth } from "@middleware/auth";
 import { logout, refreshSession, registerUser, requestEmailCode, verifyEmailCode } from "@services/auth";
@@ -11,6 +12,14 @@ import type {
 } from "@finance-app/shared-types";
 
 const authRouter = Router();
+
+const authCodeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { message: "Too many requests, please try again later." },
+});
 
 authRouter.post("/register", async (req: Request<Record<string, string>, object, RegisterBody>, res, next) => {
   try {
@@ -29,7 +38,7 @@ authRouter.post("/register", async (req: Request<Record<string, string>, object,
   }
 });
 
-authRouter.post("/request-code", async (req: Request<Record<string, string>, object, RequestCodeBody>, res, next) => {
+authRouter.post("/request-code", authCodeLimiter, async (req: Request<Record<string, string>, object, RequestCodeBody>, res, next) => {
   try {
     const { email } = req.body ?? {};
     await requestEmailCode(String(email ?? ""));
@@ -39,7 +48,7 @@ authRouter.post("/request-code", async (req: Request<Record<string, string>, obj
   }
 });
 
-authRouter.post("/verify-code", async (req: Request<Record<string, string>, object, VerifyCodeBody>, res, next) => {
+authRouter.post("/verify-code", authCodeLimiter, async (req: Request<Record<string, string>, object, VerifyCodeBody>, res, next) => {
   try {
     const { email, code } = req.body ?? {};
     const session = await verifyEmailCode(String(email ?? ""), String(code ?? ""));

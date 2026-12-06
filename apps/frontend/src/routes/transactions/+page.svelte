@@ -32,7 +32,7 @@
   import { hydrateFinanceState } from "$lib/stores/finance";
   import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "$lib/components/ui/card";
   import { httpPostPlaidSync } from "$lib/requests/plaid";
-  import type { BankConnectionState, BankTransaction, PagedTransactionsResult, TransactionSummary } from "@finance-app/shared-types";
+  import type { BankConnectionState, BankTransaction } from "@finance-app/shared-types";
   import {
     emptyBankState,
     emptyFinanceState,

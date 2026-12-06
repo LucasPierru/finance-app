@@ -142,6 +142,8 @@ export interface BankConnectionState {
   /** All accounts merged across every connection. */
   accounts: BankAccount[];
   recentTransactions: BankTransaction[];
+  /** Present on /sync responses when one or more bank items failed to sync. */
+  syncErrors?: string[];
 }
 
 export interface StoredBankState {

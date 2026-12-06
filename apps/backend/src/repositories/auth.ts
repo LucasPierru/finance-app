@@ -18,11 +18,21 @@ interface RefreshTokenRow {
 type Queryable = Pool | PoolClient;
 
 export async function storeLoginCode(userId: string, email: string, codeHash: string, expiresAt: Date): Promise<void> {
-  await pool.query(
-    `INSERT INTO login_codes (user_id, email, code_hash, expires_at)
-     VALUES ($1, $2, $3, $4)`,
-    [userId, email, codeHash, expiresAt],
-  );
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`DELETE FROM login_codes WHERE expires_at < NOW()`);
+    await client.query(
+      `INSERT INTO login_codes (user_id, email, code_hash, expires_at) VALUES ($1, $2, $3, $4)`,
+      [userId, email, codeHash, expiresAt],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function getLatestActiveLoginCode(client: PoolClient, email: string): Promise<LoginCodeRow | null> {

@@ -34,19 +34,19 @@ export async function createBudget(
   period: Budget["period"],
   categoryId: string | null,
 ): Promise<Budget> {
+  let categoryName: string | null = null;
   if (categoryId) {
     const catResult = await pool.query(
       `SELECT id, name FROM categories WHERE id = $1 AND type = 'expense'`,
       [categoryId],
     );
-
     if ((catResult.rowCount ?? 0) === 0) {
       throw new AppError(400, "Category not found or not an expense category");
     }
+    categoryName = String(catResult.rows[0].name);
   }
 
   const id = randomUUID();
-
   const result = await pool.query(
     `INSERT INTO budgets (id, user_id, name, category_id, amount, period)
      VALUES ($1, $2, $3, $4, $5, $6)
@@ -55,13 +55,6 @@ export async function createBudget(
   );
 
   const row = result.rows[0];
-
-  let categoryName: string | null = null;
-  if (categoryId) {
-    const catResult = await pool.query(`SELECT name FROM categories WHERE id = $1`, [categoryId]);
-    categoryName = catResult.rows[0]?.name ?? null;
-  }
-
   return {
     id: String(row.id),
     name: String(row.name),
@@ -93,14 +86,19 @@ export async function updateBudget(
 
   const newCategoryId = Object.prototype.hasOwnProperty.call(fields, "categoryId") ? fields.categoryId : current.categoryId;
 
-  if (newCategoryId) {
-    const catResult = await pool.query(
-      `SELECT id FROM categories WHERE id = $1 AND type = 'expense'`,
-      [newCategoryId],
-    );
-
-    if ((catResult.rowCount ?? 0) === 0) {
-      throw new AppError(400, "Category not found or not an expense category");
+  let newCategoryName: string | null = current.categoryName;
+  if (newCategoryId !== current.categoryId) {
+    if (newCategoryId) {
+      const catResult = await pool.query(
+        `SELECT id, name FROM categories WHERE id = $1 AND type = 'expense'`,
+        [newCategoryId],
+      );
+      if ((catResult.rowCount ?? 0) === 0) {
+        throw new AppError(400, "Category not found or not an expense category");
+      }
+      newCategoryName = String(catResult.rows[0].name);
+    } else {
+      newCategoryName = null;
     }
   }
 
@@ -120,18 +118,11 @@ export async function updateBudget(
   );
 
   const row = result.rows[0];
-
-  let categoryName: string | null = null;
-  if (row.category_id) {
-    const catResult = await pool.query(`SELECT name FROM categories WHERE id = $1`, [row.category_id]);
-    categoryName = catResult.rows[0]?.name ?? null;
-  }
-
   return {
     id: String(row.id),
     name: String(row.name),
     categoryId: row.category_id != null ? String(row.category_id) : null,
-    categoryName,
+    categoryName: newCategoryName,
     amount: Number(row.amount),
     period: row.period as Budget["period"],
   };

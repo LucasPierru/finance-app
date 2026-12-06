@@ -66,14 +66,16 @@ export async function getStoredBankStates(userId: string): Promise<StoredBankSta
       [itemIds],
     ),
     pool.query(
-      `SELECT id, account_id, date, name, merchant_name, amount, iso_currency_code, plaid_category, pending,
-              personal_finance_category, personal_finance_category_detailed,
-              category_id, flow, is_internal, sub_category_id,
-              (SELECT name FROM categories WHERE id = t.category_id) AS category_name,
-              (SELECT name FROM subcategories WHERE id = t.sub_category_id) AS sub_category_name
+      `SELECT t.id, t.account_id, t.date, t.name, t.merchant_name, t.amount, t.iso_currency_code, t.plaid_category, t.pending,
+              t.personal_finance_category, t.personal_finance_category_detailed,
+              t.category_id, t.flow, t.is_internal, t.sub_category_id,
+              c.name AS category_name,
+              sc.name AS sub_category_name
        FROM transactions t
-       WHERE user_id = $1 AND source = 'plaid'
-       ORDER BY date DESC, id DESC`,
+       LEFT JOIN categories c ON c.id = t.category_id
+       LEFT JOIN subcategories sc ON sc.id = t.sub_category_id
+       WHERE t.user_id = $1 AND t.source = 'plaid'
+       ORDER BY t.date DESC, t.id DESC`,
       [userId],
     ),
   ]);
@@ -146,14 +148,16 @@ export async function getBankConnectionState(userId: string): Promise<BankConnec
       [itemIds],
     ),
     pool.query(
-      `SELECT id, account_id, date, name, merchant_name, amount, iso_currency_code, plaid_category, pending,
-              personal_finance_category, personal_finance_category_detailed,
-              category_id, flow, is_internal, sub_category_id,
-              (SELECT name FROM categories WHERE id = t.category_id) AS category_name,
-              (SELECT name FROM subcategories WHERE id = t.sub_category_id) AS sub_category_name
+      `SELECT t.id, t.account_id, t.date, t.name, t.merchant_name, t.amount, t.iso_currency_code, t.plaid_category, t.pending,
+              t.personal_finance_category, t.personal_finance_category_detailed,
+              t.category_id, t.flow, t.is_internal, t.sub_category_id,
+              c.name AS category_name,
+              sc.name AS sub_category_name
        FROM transactions t
-       WHERE user_id = $1 AND (source = 'plaid' OR (source = 'manual' AND t.frequency IS NULL))
-       ORDER BY date DESC, id DESC
+       LEFT JOIN categories c ON c.id = t.category_id
+       LEFT JOIN subcategories sc ON sc.id = t.sub_category_id
+       WHERE t.user_id = $1 AND (t.source = 'plaid' OR (t.source = 'manual' AND t.frequency IS NULL))
+       ORDER BY t.date DESC, t.id DESC
        LIMIT 200`,
       [userId],
     ),
@@ -201,30 +205,32 @@ export async function createManualTransaction(
 ): Promise<BankTransaction> {
   const id = randomUUID();
   const result = await pool.query(
-    `INSERT INTO transactions (id, user_id, source, flow, name, amount, date, category_id, sub_category_id)
-     VALUES ($1, $2, 'manual', $3, $4, $5, $6::date, $7, $8)
-     RETURNING id, account_id, date, name, merchant_name, amount,
-               iso_currency_code, plaid_category, pending,
-               personal_finance_category, personal_finance_category_detailed,
-               category_id, flow, is_internal, sub_category_id`,
+    `WITH ins AS (
+       INSERT INTO transactions (id, user_id, source, flow, name, amount, date, category_id, sub_category_id)
+       VALUES ($1, $2, 'manual', $3, $4, $5, $6::date, $7, $8)
+       RETURNING id, account_id, date, name, merchant_name, amount,
+                 iso_currency_code, plaid_category, pending,
+                 personal_finance_category, personal_finance_category_detailed,
+                 category_id, flow, is_internal, sub_category_id
+     )
+     SELECT ins.*, c.name AS category_name, sc.name AS sub_category_name
+     FROM ins
+     LEFT JOIN categories c ON c.id = ins.category_id
+     LEFT JOIN subcategories sc ON sc.id = ins.sub_category_id`,
     [id, userId, data.flow, data.name, data.amount, data.date, data.categoryId ?? null, data.subCategoryId ?? null],
   );
-  const row = result.rows[0];
-  const [catResult, subCatResult] = await Promise.all([
-    row.category_id ? pool.query(`SELECT name FROM categories WHERE id = $1`, [row.category_id]) : Promise.resolve(null),
-    row.sub_category_id ? pool.query(`SELECT name FROM subcategories WHERE id = $1`, [row.sub_category_id]) : Promise.resolve(null),
-  ]);
-  return mapTransactionRow({ ...row, category_name: catResult?.rows[0]?.name ?? null, sub_category_name: subCatResult?.rows[0]?.name ?? null });
+  return mapTransactionRow(result.rows[0]);
 }
 
-export async function getTransactionSummary(
+function buildTransactionWhere(
   userId: string,
   filters: TransactionFilters,
-): Promise<import('@finance-app/shared-types').TransactionSummary> {
+  extraConditions: string[] = [],
+): { where: string; params: unknown[] } {
   const conditions: string[] = [
     "t.user_id = $1",
     "(t.source = 'plaid' OR (t.source = 'manual' AND t.frequency IS NULL))",
-    "NOT t.is_internal",
+    ...extraConditions,
   ];
   const params: unknown[] = [userId];
 
@@ -232,14 +238,15 @@ export async function getTransactionSummary(
     params.push(filters.month);
     conditions.push(`TO_CHAR(t.date, 'YYYY-MM') = $${params.length}`);
   }
-  if (filters.flow === 'income') {
+  if (filters.flow === "income") {
     conditions.push("t.flow = 'income'");
-  } else if (filters.flow === 'expense') {
+  } else if (filters.flow === "expense") {
     conditions.push("t.flow = 'expense'");
   }
   if (filters.search) {
     params.push(`%${filters.search}%`);
-    conditions.push(`(t.name ILIKE $${params.length} OR t.merchant_name ILIKE $${params.length})`);
+    const searchParam = params.length;
+    conditions.push(`(t.name ILIKE $${searchParam} OR t.merchant_name ILIKE $${searchParam})`);
   }
   if (filters.minAmount !== undefined) {
     params.push(filters.minAmount);
@@ -258,7 +265,14 @@ export async function getTransactionSummary(
     conditions.push(`t.sub_category_id = $${params.length}`);
   }
 
-  const where = conditions.join(' AND ');
+  return { where: conditions.join(" AND "), params };
+}
+
+export async function getTransactionSummary(
+  userId: string,
+  filters: TransactionFilters,
+): Promise<import('@finance-app/shared-types').TransactionSummary> {
+  const { where, params } = buildTransactionWhere(userId, filters, ["NOT t.is_internal"]);
   // Only exclude credit-card payments and internal account moves that cause double-counting.
   // Do NOT exclude TRANSFER_OUT broadly — ACH rent/mortgage payments come through as TRANSFER_OUT
   // but are genuine expenses and should appear in totals.
@@ -353,49 +367,7 @@ export async function getPagedTransactions(
   page: number,
   pageSize: number,
 ): Promise<PagedTransactionsResult> {
-  const conditions: string[] = [
-    "t.user_id = $1",
-    "(t.source = 'plaid' OR (t.source = 'manual' AND t.frequency IS NULL))",
-  ];
-  const params: unknown[] = [userId];
-
-  if (filters.month && /^\d{4}-\d{2}$/.test(filters.month)) {
-    params.push(filters.month);
-    conditions.push(`TO_CHAR(t.date, 'YYYY-MM') = $${params.length}`);
-  }
-
-  if (filters.flow === "income") {
-    conditions.push("t.flow = 'income'");
-  } else if (filters.flow === "expense") {
-    conditions.push("t.flow = 'expense'");
-  }
-
-  if (filters.search) {
-    params.push(`%${filters.search}%`);
-    conditions.push(`(t.name ILIKE $${params.length} OR t.merchant_name ILIKE $${params.length})`);
-  }
-
-  if (filters.minAmount !== undefined) {
-    params.push(filters.minAmount);
-    conditions.push(`t.amount >= $${params.length}`);
-  }
-
-  if (filters.maxAmount !== undefined) {
-    params.push(filters.maxAmount);
-    conditions.push(`t.amount <= $${params.length}`);
-  }
-
-  if (filters.categoryId) {
-    params.push(filters.categoryId);
-    conditions.push(`t.category_id = $${params.length}`);
-  }
-
-  if (filters.subCategoryId) {
-    params.push(filters.subCategoryId);
-    conditions.push(`t.sub_category_id = $${params.length}`);
-  }
-
-  const where = conditions.join(" AND ");
+  const { where, params } = buildTransactionWhere(userId, filters);
   const offset = (page - 1) * pageSize;
 
   const SORT_COL_MAP: Record<string, string> = { date: "t.date", name: "t.name", amount: "t.amount" };
@@ -415,9 +387,10 @@ export async function getPagedTransactions(
               t.personal_finance_category, t.personal_finance_category_detailed,
               t.category_id, t.flow, t.is_internal, t.sub_category_id,
               c.name AS category_name,
-              (SELECT name FROM subcategories WHERE id = t.sub_category_id) AS sub_category_name
+              sc.name AS sub_category_name
        FROM transactions t
        LEFT JOIN categories c ON c.id = t.category_id
+       LEFT JOIN subcategories sc ON sc.id = t.sub_category_id
        WHERE ${where}
        ORDER BY ${sortCol} ${sortDirStr}, t.id ${sortDirStr}
        LIMIT $${limitParam} OFFSET $${offsetParam}`,
@@ -431,7 +404,7 @@ export async function getPagedTransactions(
     total,
     page,
     pageSize,
-    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    totalPages: Math.ceil(total / pageSize),
   };
 }
 
@@ -691,32 +664,29 @@ export async function updateTransactionOverride(
   subCategoryId: string | null | undefined,
 ): Promise<BankTransaction> {
   const result = await pool.query(
-    `UPDATE transactions
-     SET category_id = $3,
-         flow = COALESCE($4::text, flow),
-         is_internal = COALESCE($5::boolean, is_internal),
-         sub_category_id = $6,
-         updated_at = NOW()
-     WHERE id = $1 AND user_id = $2 AND (source = 'plaid' OR (source = 'manual' AND frequency IS NULL))
-     RETURNING id, account_id, date, name, merchant_name, amount,
-               iso_currency_code, plaid_category, pending,
-               personal_finance_category, personal_finance_category_detailed,
-               category_id, flow, is_internal, sub_category_id`,
+    `WITH upd AS (
+       UPDATE transactions
+       SET category_id = $3,
+           flow = COALESCE($4::text, flow),
+           is_internal = COALESCE($5::boolean, is_internal),
+           sub_category_id = $6,
+           updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 AND (source = 'plaid' OR (source = 'manual' AND frequency IS NULL))
+       RETURNING id, account_id, date, name, merchant_name, amount,
+                 iso_currency_code, plaid_category, pending,
+                 personal_finance_category, personal_finance_category_detailed,
+                 category_id, flow, is_internal, sub_category_id
+     )
+     SELECT upd.*, c.name AS category_name, sc.name AS sub_category_name
+     FROM upd
+     LEFT JOIN categories c ON c.id = upd.category_id
+     LEFT JOIN subcategories sc ON sc.id = upd.sub_category_id`,
     [transactionId, userId, categoryId ?? null, flow ?? null, isInternal ?? null, subCategoryId ?? null],
   );
   if ((result.rowCount ?? 0) === 0) {
     throw new AppError(404, "Transaction not found");
   }
-  const row = result.rows[0];
-  const [catResult, subCatResult] = await Promise.all([
-    row.category_id ? pool.query(`SELECT name FROM categories WHERE id = $1`, [row.category_id]) : Promise.resolve(null),
-    row.sub_category_id ? pool.query(`SELECT name FROM subcategories WHERE id = $1`, [row.sub_category_id]) : Promise.resolve(null),
-  ]);
-  return mapTransactionRow({
-    ...row,
-    category_name: catResult?.rows[0]?.name ?? null,
-    sub_category_name: subCatResult?.rows[0]?.name ?? null,
-  });
+  return mapTransactionRow(result.rows[0]);
 }
 
 /**

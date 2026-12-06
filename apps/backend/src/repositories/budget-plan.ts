@@ -168,7 +168,7 @@ export async function updateBudgetPlan(
     await client.query("BEGIN");
 
     const planResult = await client.query(
-      `UPDATE budget_plans SET name = $1 WHERE id = $2 AND user_id = $3 RETURNING id, name`,
+      `UPDATE budget_plans SET name = $1 WHERE id = $2 AND user_id = $3 RETURNING id, name, is_favorite`,
       [name, planId, userId],
     );
     if ((planResult.rowCount ?? 0) === 0) {
@@ -212,7 +212,8 @@ export async function updateBudgetPlan(
     }
 
     await client.query("COMMIT");
-    return { id: planId, name, isFavorite: false, items: createdItems };
+    const planRow = planResult.rows[0];
+    return { id: String(planRow.id), name: String(planRow.name), isFavorite: Boolean(planRow.is_favorite), items: createdItems };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -222,26 +223,14 @@ export async function updateBudgetPlan(
 }
 
 export async function setFavoriteBudgetPlan(userId: string, planId: string): Promise<void> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await client.query(
-      `UPDATE budget_plans SET is_favorite = false WHERE user_id = $1`,
-      [userId],
-    );
-    const result = await client.query(
-      `UPDATE budget_plans SET is_favorite = true WHERE id = $1 AND user_id = $2`,
-      [planId, userId],
-    );
-    if ((result.rowCount ?? 0) === 0) {
-      throw new AppError(404, "Budget plan not found");
-    }
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
+  // Single atomic UPDATE: set is_favorite = true for the target plan, false for all others.
+  // This avoids the TOCTOU window from two sequential UPDATEs.
+  const result = await pool.query(
+    `UPDATE budget_plans SET is_favorite = (id = $1) WHERE user_id = $2 RETURNING id, is_favorite`,
+    [planId, userId],
+  );
+  if (!result.rows.some((r) => r.is_favorite === true)) {
+    throw new AppError(404, "Budget plan not found");
   }
 }
 

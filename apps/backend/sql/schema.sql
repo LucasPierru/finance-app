@@ -103,13 +103,15 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
 CREATE INDEX IF NOT EXISTS refresh_tokens_user_idx ON refresh_tokens(user_id);
 
 CREATE TABLE IF NOT EXISTS plaid_items (
-  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  item_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   access_token TEXT NOT NULL,
-  item_id TEXT NOT NULL UNIQUE,
   institution_name TEXT,
   cursor TEXT,
   last_sync_at TIMESTAMPTZ
 );
+
+CREATE INDEX IF NOT EXISTS plaid_items_user_idx ON plaid_items(user_id);
 
 CREATE TABLE IF NOT EXISTS plaid_accounts (
   account_id TEXT PRIMARY KEY,

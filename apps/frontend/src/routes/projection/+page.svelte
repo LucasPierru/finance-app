@@ -130,7 +130,7 @@
 
     const labels = data.base.map((p) => `Yr ${p.year}`);
 
-    const datasets: Parameters<typeof Chart>[1]["data"]["datasets"] = [
+    const datasets: import("chart.js").ChartDataset<"line">[] = [
       {
         label: `Base (${data.annualReturn}%)`,
         data: data.base.map((p) => Math.round(adjustedPoint(p, data))),
@@ -152,7 +152,6 @@
         borderColor: cssHsl("--chart-3"),
         backgroundColor: "transparent",
         borderWidth: 2,
-        // @ts-expect-error – valid Chart.js property
         borderDash: [5, 3],
         pointBackgroundColor: cssHsl("--chart-3"),
         pointRadius: 2,
@@ -184,7 +183,6 @@
         borderColor: cssHsl("--chart-4"),
         backgroundColor: "transparent",
         borderWidth: 1.5,
-        // @ts-expect-error – valid Chart.js property
         borderDash: [6, 4],
         pointRadius: 0,
         pointHoverRadius: 0,

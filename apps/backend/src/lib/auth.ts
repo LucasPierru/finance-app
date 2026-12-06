@@ -41,6 +41,7 @@ function verifyToken(token: string, secret: string, expectedType: TokenPayload["
     if (
       typeof decoded !== "object" ||
       decoded === null ||
+      typeof decoded.type !== "string" ||
       decoded.type !== expectedType ||
       typeof decoded.sub !== "string" ||
       typeof decoded.email !== "string"
@@ -105,5 +106,6 @@ export function extractBearerToken(headerValue: string | undefined): string | nu
     return null;
   }
 
-  return token.trim();
+  const trimmed = token.trim();
+  return trimmed || null;
 }
