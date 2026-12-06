@@ -1,0 +1,107 @@
+//! Finance app API.
+//!
+//! Request flow: `routes` (HTTP in/out) → `services` (rules, validation) → `repositories` (SQL).
+//! Errors are `error::AppError` everywhere; the API types shared with the frontend are in `models`.
+
+pub mod config;
+pub mod cookies;
+pub mod crypto;
+pub mod error;
+pub mod extract;
+pub mod jwt;
+pub mod mailer;
+pub mod models;
+pub mod plaid;
+pub mod rate_limit;
+pub mod repositories;
+pub mod routes;
+pub mod services;
+pub mod state;
+
+use std::time::Duration;
+
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use axum::http::{HeaderValue, Method};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde_json::json;
+use tower_http::cors::CorsLayer;
+use tower_http::trace::TraceLayer;
+
+use crate::error::{AppError, AppResult};
+use crate::extract::CurrentUser;
+use crate::rate_limit::{rate_limit, RateLimiter};
+use crate::state::AppState;
+
+/// Largest accepted request body.
+const BODY_LIMIT_BYTES: usize = 100 * 1024;
+
+/// Builds the whole application.
+pub fn app(state: AppState) -> anyhow::Result<Router> {
+    let cors = CorsLayer::new()
+        .allow_origin(HeaderValue::from_str(&state.config.frontend_origin)?)
+        .allow_credentials(true)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([CONTENT_TYPE, AUTHORIZATION]);
+
+    // Every route in here requires a valid access token, checked before the handler runs.
+    let protected = Router::new()
+        .nest("/v1/budgets", routes::budgets::router())
+        .nest("/v1/plaid", routes::plaid::router())
+        .nest("/v1/settings", routes::settings::router())
+        .nest("/v1/transactions", routes::transactions::router())
+        .nest("/v1/user", routes::user::router())
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_auth));
+
+    Ok(Router::new()
+        .route("/health", get(health))
+        .nest("/v1/auth", routes::auth::router())
+        .merge(protected)
+        .fallback(not_found)
+        .layer(middleware::from_fn_with_state(
+            RateLimiter::new(120, Duration::from_secs(60)),
+            rate_limit,
+        ))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
+        .layer(TraceLayer::new_for_http())
+        .layer(cors)
+        .with_state(state))
+}
+
+async fn require_auth(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Result<Response, AppError> {
+    let (mut parts, body) = request.into_parts();
+    CurrentUser::from_request_parts(&mut parts, &state).await?;
+    Ok(next.run(Request::from_parts(parts, body)).await)
+}
+
+async fn health(State(state): State<AppState>) -> AppResult<impl IntoResponse> {
+    sqlx::query("SELECT 1")
+        .execute(&state.db)
+        .await
+        .map_err(|error| {
+            tracing::error!("health check failed: {error}");
+            AppError::new(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "Database unavailable",
+            )
+        })?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn not_found() -> AppError {
+    AppError::not_found("Not found")
+}

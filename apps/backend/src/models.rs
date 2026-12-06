@@ -1,0 +1,758 @@
+//! The API contract: every type sent to or received from the frontend.
+//!
+//! This file is the single source of truth. `cargo run --bin export-types` writes the matching
+//! TypeScript to `packages/shared-types/src/index.ts`, and the `typescript_bindings_are_up_to_date`
+//! test fails if someone changes a type here without regenerating.
+//!
+//! Field names are snake_case in Rust and camelCase in JSON (`#[serde(rename_all = "camelCase")]`).
+//! `Option<T>` becomes `T | null` in TypeScript; with `#[ts(optional)]` it becomes `field?: T`.
+
+use serde::{Deserialize, Deserializer, Serialize};
+use ts_rs::TS;
+
+use crate::error::{AppError, AppResult};
+
+// ── Enums ─────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum FinanceEntryType {
+    Income,
+    Expense,
+}
+
+impl FinanceEntryType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Income => "income",
+            Self::Expense => "expense",
+        }
+    }
+
+    /// Converts a value read from the database.
+    pub fn from_db(value: &str) -> AppResult<Self> {
+        match value {
+            "income" => Ok(Self::Income),
+            "expense" => Ok(Self::Expense),
+            other => Err(AppError::internal(format!(
+                "unexpected entry type in database: {other}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum FinanceFrequency {
+    Weekly,
+    Biweekly,
+    Monthly,
+    Yearly,
+}
+
+impl FinanceFrequency {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Weekly => "weekly",
+            Self::Biweekly => "biweekly",
+            Self::Monthly => "monthly",
+            Self::Yearly => "yearly",
+        }
+    }
+
+    pub fn from_db(value: &str) -> AppResult<Self> {
+        match value {
+            "weekly" => Ok(Self::Weekly),
+            "biweekly" => Ok(Self::Biweekly),
+            "monthly" => Ok(Self::Monthly),
+            "yearly" => Ok(Self::Yearly),
+            other => Err(AppError::internal(format!(
+                "unexpected frequency in database: {other}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum BudgetPeriod {
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum SortBy {
+    Date,
+    Name,
+    Amount,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum SortDir {
+    Asc,
+    Desc,
+}
+
+// ── Users and auth ────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    pub id: String,
+    pub email: String,
+    pub name: Option<String>,
+    pub phone: Option<String>,
+    pub birth_date: Option<String>,
+}
+
+/// The user shape the frontend works with (derived from `User`).
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthUser {
+    pub id: String,
+    pub email: String,
+    pub name: String,
+    pub date_of_birth: Option<String>,
+    pub phone_number: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthTokens {
+    pub access_token: String,
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisterProfile {
+    pub email: String,
+    pub name: String,
+    pub date_of_birth: String,
+    pub phone_number: String,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisterBody {
+    #[ts(optional)]
+    pub email: Option<String>,
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[ts(optional)]
+    pub phone: Option<String>,
+    #[ts(optional)]
+    pub birth_date: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+pub struct RequestCodeBody {
+    #[ts(optional)]
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+pub struct VerifyCodeBody {
+    #[ts(optional)]
+    pub email: Option<String>,
+    #[ts(optional)]
+    pub code: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshBody {
+    #[ts(optional)]
+    pub refresh_token: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LogoutBody {
+    #[ts(optional)]
+    pub refresh_token: Option<String>,
+}
+
+// ── Categories and recurring entries ──────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SubCategory {
+    pub id: String,
+    pub category_id: String,
+    #[serde(rename = "type")]
+    pub kind: FinanceEntryType,
+    pub name: String,
+    pub keywords: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FinanceCategory {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: FinanceEntryType,
+    pub name: String,
+    pub keywords: Vec<String>,
+    pub sub_categories: Vec<SubCategory>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FinanceItemInput {
+    pub id: String,
+    pub name: String,
+    #[ts(optional)]
+    pub category_id: Option<String>,
+    #[ts(optional)]
+    pub category_name: Option<String>,
+    pub amount: f64,
+    pub raw_amount: String,
+    pub frequency: FinanceFrequency,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FinanceItem {
+    pub id: String,
+    pub name: String,
+    pub category_id: String,
+    pub category_name: String,
+    pub amount: f64,
+    pub raw_amount: String,
+    pub frequency: FinanceFrequency,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct FinanceEntry {
+    #[serde(flatten)]
+    pub item: FinanceItem,
+    #[serde(rename = "type")]
+    pub kind: FinanceEntryType,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InvestmentSettings {
+    pub annual_return: f64,
+    pub years: f64,
+    pub initial_amount: f64,
+    pub dividend_yield: f64,
+    pub income_growth: f64,
+    pub expense_growth: f64,
+}
+
+impl Default for InvestmentSettings {
+    fn default() -> Self {
+        Self {
+            annual_return: 7.0,
+            years: 20.0,
+            initial_amount: 0.0,
+            dividend_yield: 2.0,
+            income_growth: 2.0,
+            expense_growth: 2.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FinanceState {
+    pub revenues: Vec<FinanceEntry>,
+    pub costs: Vec<FinanceEntry>,
+    pub categories: Vec<FinanceCategory>,
+    pub investment_settings: InvestmentSettings,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FinanceEntryItem {
+    #[ts(optional)]
+    pub id: Option<String>,
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[ts(optional)]
+    pub category_id: Option<String>,
+    #[ts(optional)]
+    pub category_name: Option<String>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub amount: Option<f64>,
+    #[ts(optional)]
+    pub raw_amount: Option<String>,
+    #[ts(optional)]
+    pub frequency: Option<FinanceFrequency>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+pub struct CreateCategoryBody {
+    #[ts(optional)]
+    #[serde(rename = "type")]
+    pub kind: Option<FinanceEntryType>,
+    #[ts(optional)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateEntryBody {
+    #[ts(optional)]
+    #[serde(rename = "type")]
+    pub kind: Option<FinanceEntryType>,
+    #[ts(optional)]
+    pub id: Option<String>,
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[ts(optional)]
+    pub category_id: Option<String>,
+    #[ts(optional)]
+    pub category_name: Option<String>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub amount: Option<f64>,
+    #[ts(optional)]
+    pub raw_amount: Option<String>,
+    #[ts(optional)]
+    pub frequency: Option<FinanceFrequency>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+pub struct ReplaceEntriesBody(pub Vec<FinanceEntryItem>);
+
+/// Same fields as `InvestmentSettings`, all optional on the wire (all are still required).
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSettingsBody {
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub annual_return: Option<f64>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub years: Option<f64>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub initial_amount: Option<f64>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub dividend_yield: Option<f64>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub income_growth: Option<f64>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub expense_growth: Option<f64>,
+}
+
+// ── Banking ───────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BankAccount {
+    pub account_id: String,
+    pub name: String,
+    pub official_name: Option<String>,
+    pub mask: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub subtype: Option<String>,
+    pub current_balance: Option<f64>,
+    pub available_balance: Option<f64>,
+    pub iso_currency_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BankTransaction {
+    pub transaction_id: String,
+    pub account_id: String,
+    pub date: String,
+    pub name: String,
+    pub merchant_name: Option<String>,
+    pub amount: f64,
+    pub iso_currency_code: Option<String>,
+    /// Raw Plaid category array (empty for manual transactions)
+    pub category: Vec<String>,
+    pub pending: bool,
+    /// Effective flow direction — always set; user can override via PATCH
+    pub flow: FinanceEntryType,
+    /// Plaid personal_finance_category primary (e.g. FOOD_AND_DRINK, TRANSFER_IN)
+    pub personal_finance_category: Option<String>,
+    /// Plaid personal_finance_category detailed (e.g. RESTAURANTS, GROCERIES)
+    pub personal_finance_category_detailed: Option<String>,
+    /// User-selected category id (null = auto-detected)
+    pub category_id: Option<String>,
+    /// Resolved name for categoryId
+    pub category_name: Option<String>,
+    /// Optional sub-category under the main category
+    pub sub_category_id: Option<String>,
+    pub sub_category_name: Option<String>,
+    /// When true, excluded from home-page summary totals
+    pub is_internal: bool,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateManualTransactionBody {
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[ts(optional)]
+    pub date: Option<String>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub amount: Option<f64>,
+    #[ts(optional)]
+    pub flow: Option<FinanceEntryType>,
+    #[ts(optional = nullable)]
+    pub category_id: Option<String>,
+    #[ts(optional = nullable)]
+    pub sub_category_id: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTransactionBody {
+    #[ts(optional = nullable)]
+    pub category_id: Option<String>,
+    #[ts(optional = nullable)]
+    pub sub_category_id: Option<String>,
+    #[ts(optional)]
+    pub flow: Option<FinanceEntryType>,
+    #[ts(optional)]
+    pub is_internal: Option<bool>,
+    /// When true, apply the same category/flow/isInternal/subCategoryId to similar transactions using fuzzy name matching.
+    #[ts(optional)]
+    pub apply_to_similar: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaidConnection {
+    pub item_id: String,
+    pub institution_name: Option<String>,
+    pub last_sync_at: Option<String>,
+    pub accounts: Vec<BankAccount>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BankConnectionState {
+    pub connected: bool,
+    /// All individual bank connections for the user.
+    pub connections: Vec<PlaidConnection>,
+    /// Convenience: institution name of the first connection (null if none).
+    pub institution_name: Option<String>,
+    /// Convenience: most-recent lastSyncAt across all connections.
+    pub last_sync_at: Option<String>,
+    /// All accounts merged across every connection.
+    pub accounts: Vec<BankAccount>,
+    pub recent_transactions: Vec<BankTransaction>,
+    /// Present on /sync responses when one or more bank items failed to sync.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sync_errors: Option<Vec<String>>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateLinkTokenBody {
+    #[ts(optional)]
+    pub country_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkTokenResponse {
+    pub link_token: String,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ExchangePublicTokenBody {
+    #[ts(optional)]
+    pub public_token: Option<String>,
+    #[ts(optional)]
+    pub institution_name: Option<String>,
+}
+
+// ── Transactions ──────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Default, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionFilters {
+    #[ts(optional)]
+    pub month: Option<String>,
+    #[ts(optional)]
+    pub flow: Option<FinanceEntryType>,
+    #[ts(optional)]
+    pub search: Option<String>,
+    #[ts(optional)]
+    pub min_amount: Option<f64>,
+    #[ts(optional)]
+    pub max_amount: Option<f64>,
+    #[ts(optional)]
+    pub category_id: Option<String>,
+    #[ts(optional)]
+    pub sub_category_id: Option<String>,
+    #[ts(optional)]
+    pub sort_by: Option<SortBy>,
+    #[ts(optional)]
+    pub sort_dir: Option<SortDir>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryTotal {
+    pub category: String,
+    pub total_amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SubCategoryTotal {
+    pub category_id: Option<String>,
+    pub sub_category_id: String,
+    pub sub_category_name: String,
+    pub total_amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyTotal {
+    pub date: String,
+    pub total_amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionSummary {
+    pub total_income: f64,
+    pub total_expenses: f64,
+    #[ts(type = "number")]
+    pub transfer_count: i64,
+    #[ts(type = "number")]
+    pub expense_transaction_count: i64,
+    pub category_breakdown: Vec<CategoryTotal>,
+    pub sub_category_breakdown: Vec<SubCategoryTotal>,
+    pub daily_expense_breakdown: Vec<DailyTotal>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct CombinedTransactionSummary {
+    pub current: TransactionSummary,
+    pub previous: Option<TransactionSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PagedTransactionsResult {
+    pub transactions: Vec<BankTransaction>,
+    #[ts(type = "number")]
+    pub total: i64,
+    #[ts(type = "number")]
+    pub page: i64,
+    #[ts(type = "number")]
+    pub page_size: i64,
+    #[ts(type = "number")]
+    pub total_pages: i64,
+}
+
+// ── Budgets ───────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Budget {
+    pub id: String,
+    pub name: String,
+    pub category_id: Option<String>,
+    pub category_name: Option<String>,
+    pub amount: f64,
+    pub period: BudgetPeriod,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateBudgetBody {
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[ts(optional = nullable)]
+    pub category_id: Option<String>,
+    #[ts(optional)]
+    pub amount: Option<f64>,
+    #[ts(optional)]
+    pub period: Option<BudgetPeriod>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetPlanItem {
+    pub id: String,
+    pub plan_id: String,
+    pub category_id: Option<String>,
+    pub category_name: Option<String>,
+    pub sub_category_id: Option<String>,
+    pub sub_category_name: Option<String>,
+    pub amount: f64,
+    pub period: FinanceFrequency,
+    pub flow: FinanceEntryType,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetPlan {
+    pub id: String,
+    pub name: String,
+    pub is_favorite: bool,
+    pub items: Vec<BudgetPlanItem>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetPlanItemInput {
+    #[ts(optional = nullable)]
+    pub category_id: Option<String>,
+    #[ts(optional = nullable)]
+    pub sub_category_id: Option<String>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub amount: Option<f64>,
+    #[ts(optional)]
+    pub period: Option<FinanceFrequency>,
+    #[ts(optional)]
+    pub flow: Option<FinanceEntryType>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+pub struct CreateBudgetPlanBody {
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[ts(optional)]
+    pub items: Option<Vec<BudgetPlanItemInput>>,
+}
+
+// ── Lenient number parsing ────────────────────────────────────────────────────
+
+/// Accepts `12.5`, `"12.5"` or `null`. A string that isn't a number becomes NaN, so the usual
+/// "must be a number" validation reports it instead of a cryptic parse error.
+fn number_or_string<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum NumberLike {
+        Number(f64),
+        Text(String),
+    }
+
+    Ok(match Option::<NumberLike>::deserialize(deserializer)? {
+        None => None,
+        Some(NumberLike::Number(n)) => Some(n),
+        Some(NumberLike::Text(s)) => Some(s.trim().parse().unwrap_or(f64::NAN)),
+    })
+}
+
+// ── TypeScript generation ─────────────────────────────────────────────────────
+
+/// Builds the contents of `packages/shared-types/src/index.ts`.
+pub fn typescript_bindings() -> String {
+    let mut out = String::from(
+        "// This file is generated from apps/backend/src/models.rs. Do not edit it by hand.\n\
+         // Regenerate with: npm run gen:types\n\n",
+    );
+
+    macro_rules! export {
+        ($($ty:ty),* $(,)?) => {
+            $(
+                out.push_str("export ");
+                out.push_str(&<$ty as TS>::decl());
+                out.push_str("\n\n");
+            )*
+        };
+    }
+
+    export!(
+        FinanceEntryType,
+        FinanceFrequency,
+        BudgetPeriod,
+        SortBy,
+        SortDir,
+        User,
+        AuthUser,
+        AuthTokens,
+        RegisterProfile,
+        RegisterBody,
+        RequestCodeBody,
+        VerifyCodeBody,
+        RefreshBody,
+        LogoutBody,
+        SubCategory,
+        FinanceCategory,
+        FinanceItemInput,
+        FinanceItem,
+        FinanceEntry,
+        InvestmentSettings,
+        FinanceState,
+        FinanceEntryItem,
+        CreateCategoryBody,
+        CreateEntryBody,
+        ReplaceEntriesBody,
+        UpdateSettingsBody,
+        BankAccount,
+        BankTransaction,
+        CreateManualTransactionBody,
+        UpdateTransactionBody,
+        PlaidConnection,
+        BankConnectionState,
+        CreateLinkTokenBody,
+        LinkTokenResponse,
+        ExchangePublicTokenBody,
+        TransactionFilters,
+        CategoryTotal,
+        SubCategoryTotal,
+        DailyTotal,
+        TransactionSummary,
+        CombinedTransactionSummary,
+        PagedTransactionsResult,
+        Budget,
+        CreateBudgetBody,
+        BudgetPlanItem,
+        BudgetPlan,
+        BudgetPlanItemInput,
+        CreateBudgetPlanBody,
+    );
+
+    out.push_str("export type UpdateBudgetBody = CreateBudgetBody;\n\n");
+    out.push_str("export type UpdateBudgetPlanBody = CreateBudgetPlanBody;\n");
+    out
+}
+
+pub const TYPESCRIPT_BINDINGS_PATH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../packages/shared-types/src/index.ts"
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typescript_bindings_are_up_to_date() {
+        let on_disk = std::fs::read_to_string(TYPESCRIPT_BINDINGS_PATH).unwrap_or_default();
+        assert!(
+            on_disk.replace("\r\n", "\n") == typescript_bindings(),
+            "packages/shared-types/src/index.ts is out of date: run `npm run gen:types`"
+        );
+    }
+
+    #[test]
+    fn numbers_may_arrive_as_strings() {
+        let body: CreateEntryBody = serde_json::from_str(r#"{"amount": "12.5"}"#).unwrap();
+        assert_eq!(body.amount, Some(12.5));
+        let body: CreateEntryBody = serde_json::from_str(r#"{"amount": 3}"#).unwrap();
+        assert_eq!(body.amount, Some(3.0));
+        let body: CreateEntryBody = serde_json::from_str(r#"{"amount": "abc"}"#).unwrap();
+        assert!(body.amount.is_some_and(f64::is_nan));
+        let body: CreateEntryBody = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(body.amount, None);
+    }
+}

@@ -1,339 +1,158 @@
-export interface User {
-  id: string;
-  email: string;
-  name: string | null;
-  phone: string | null;
-  birthDate: string | null;
-}
+// This file is generated from apps/backend/src/models.rs. Do not edit it by hand.
+// Regenerate with: npm run gen:types
 
 export type FinanceEntryType = "income" | "expense";
 
 export type FinanceFrequency = "weekly" | "biweekly" | "monthly" | "yearly";
 
-export interface SubCategory {
-  id: string;
-  categoryId: string;
-  type: FinanceEntryType;
-  name: string;
-  keywords: string[];
-}
+export type BudgetPeriod = "weekly" | "monthly" | "yearly";
 
-export interface FinanceCategory {
-  id: string;
-  type: FinanceEntryType;
-  name: string;
-  keywords: string[];
-  subCategories: SubCategory[];
-}
+export type SortBy = "date" | "name" | "amount";
 
-export interface FinanceItemInput {
-  id: string;
-  name: string;
-  categoryId?: string;
-  categoryName?: string;
-  amount: number;
-  rawAmount: string;
-  frequency: FinanceFrequency;
-}
+export type SortDir = "asc" | "desc";
 
-export interface FinanceItem {
-  id: string;
-  name: string;
-  categoryId: string;
-  categoryName: string;
-  amount: number;
-  rawAmount: string;
-  frequency: FinanceFrequency;
-}
+export type User = { id: string, email: string, name: string | null, phone: string | null, birthDate: string | null, };
 
-export interface FinanceEntry extends FinanceItem {
-  type: FinanceEntryType;
-}
+export type AuthUser = { id: string, email: string, name: string, dateOfBirth: string | null, phoneNumber: string | null, };
 
-export interface InvestmentSettings {
-  annualReturn: number;
-  years: number;
-  initialAmount: number;
-  dividendYield: number;
-  incomeGrowth: number;
-  expenseGrowth: number;
-}
+export type AuthTokens = { accessToken: string, refreshToken: string, };
 
-export interface FinanceState {
-  revenues: FinanceItem[];
-  costs: FinanceItem[];
-  categories: FinanceCategory[];
-  investmentSettings: InvestmentSettings;
-}
+export type RegisterProfile = { email: string, name: string, dateOfBirth: string, phoneNumber: string, };
 
-export interface BankAccount {
-  accountId: string;
-  name: string;
-  officialName: string | null;
-  mask: string | null;
-  type: string;
-  subtype: string | null;
-  currentBalance: number | null;
-  availableBalance: number | null;
-  isoCurrencyCode: string | null;
-}
+export type RegisterBody = { email?: string, name?: string, phone?: string, birthDate?: string, };
 
-export interface BankTransaction {
-  transactionId: string;
-  accountId: string;
-  date: string;
-  name: string;
-  merchantName: string | null;
-  amount: number;
-  isoCurrencyCode: string | null;
-  /** Raw Plaid category array (empty for manual transactions) */
-  category: string[];
-  pending: boolean;
-  /** Effective flow direction — always set; user can override via PATCH */
-  flow: 'income' | 'expense';
-  /** Plaid personal_finance_category primary (e.g. FOOD_AND_DRINK, TRANSFER_IN) */
-  personalFinanceCategory: string | null;
-  /** Plaid personal_finance_category detailed (e.g. RESTAURANTS, GROCERIES) */
-  personalFinanceCategoryDetailed: string | null;
-  /** User-selected category id (null = auto-detected) */
-  categoryId: string | null;
-  /** Resolved name for categoryId */
-  categoryName: string | null;
-  /** Optional sub-category under the main category */
-  subCategoryId: string | null;
-  subCategoryName: string | null;
-  /** When true, excluded from home-page summary totals */
-  isInternal: boolean;
-}
+export type RequestCodeBody = { email?: string, };
 
-export interface CreateManualTransactionBody {
-  name?: string;
-  date?: string;
-  amount?: number;
-  flow?: "income" | "expense";
-  categoryId?: string | null;
-  subCategoryId?: string | null;
-}
+export type VerifyCodeBody = { email?: string, code?: string, };
 
-export interface UpdateTransactionBody {
-  categoryId?: string | null;
-  subCategoryId?: string | null;
-  flow?: 'income' | 'expense';
-  isInternal?: boolean;
-  /** When true, apply the same category/flow/isInternal/subCategoryId to similar transactions using fuzzy name matching. */
-  applyToSimilar?: boolean;
-}
+export type RefreshBody = { refreshToken?: string, };
 
-export interface PlaidConnection {
-  itemId: string;
-  institutionName: string | null;
-  lastSyncAt: string | null;
-  accounts: BankAccount[];
-}
+export type LogoutBody = { refreshToken?: string, };
 
-export interface BankConnectionState {
-  connected: boolean;
-  /** All individual bank connections for the user. */
-  connections: PlaidConnection[];
-  /** Convenience: institution name of the first connection (null if none). */
-  institutionName: string | null;
-  /** Convenience: most-recent lastSyncAt across all connections. */
-  lastSyncAt: string | null;
-  /** All accounts merged across every connection. */
-  accounts: BankAccount[];
-  recentTransactions: BankTransaction[];
-  /** Present on /sync responses when one or more bank items failed to sync. */
-  syncErrors?: string[];
-}
+export type SubCategory = { id: string, categoryId: string, type: FinanceEntryType, name: string, keywords: Array<string>, };
 
-export interface StoredBankState {
-  accessToken: string;
-  itemId: string;
-  institutionName: string | null;
-  cursor: string | null;
-  lastSyncAt: string | null;
-  accounts: BankAccount[];
-  transactions: BankTransaction[];
-}
+export type FinanceCategory = { id: string, type: FinanceEntryType, name: string, keywords: Array<string>, subCategories: Array<SubCategory>, };
 
-export interface TransactionFilters {
-  month?: string;
-  flow?: "income" | "expense";
-  search?: string;
-  minAmount?: number;
-  maxAmount?: number;
-  categoryId?: string;
-  subCategoryId?: string;
-  sortBy?: "date" | "name" | "amount";
-  sortDir?: "asc" | "desc";
-}
+export type FinanceItemInput = { id: string, name: string, categoryId?: string, categoryName?: string, amount: number, rawAmount: string, frequency: FinanceFrequency, };
 
-export interface TransactionSummary {
-  totalIncome: number;
-  totalExpenses: number;
-  transferCount: number;
-  expenseTransactionCount: number;
-  categoryBreakdown: Array<{ category: string; totalAmount: number }>;
-  subCategoryBreakdown: Array<{ categoryId: string | null; subCategoryId: string; subCategoryName: string; totalAmount: number }>;
-  dailyExpenseBreakdown: Array<{ date: string; totalAmount: number }>;
-}
+export type FinanceItem = { id: string, name: string, categoryId: string, categoryName: string, amount: number, rawAmount: string, frequency: FinanceFrequency, };
 
-export interface CombinedTransactionSummary {
-  current: TransactionSummary;
-  previous: TransactionSummary | null;
-}
+export type FinanceEntry = { type: FinanceEntryType, id: string, name: string, categoryId: string, categoryName: string, amount: number, rawAmount: string, frequency: FinanceFrequency, };
 
-export interface PagedTransactionsResult {
-  transactions: BankTransaction[];
-  total: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
-}
+export type InvestmentSettings = { annualReturn: number, years: number, initialAmount: number, dividendYield: number, incomeGrowth: number, expenseGrowth: number, };
 
-export interface AuthUser {
-  id: User["id"];
-  email: User["email"];
-  name: string;
-  dateOfBirth: User["birthDate"];
-  phoneNumber: User["phone"];
-}
+export type FinanceState = { revenues: Array<FinanceEntry>, costs: Array<FinanceEntry>, categories: Array<FinanceCategory>, investmentSettings: InvestmentSettings, };
 
-export interface AuthTokens {
-  accessToken: string;
-  refreshToken: string;
-}
+export type FinanceEntryItem = { id?: string, name?: string, categoryId?: string, categoryName?: string, amount?: number, rawAmount?: string, frequency?: FinanceFrequency, };
 
-export interface RegisterProfile {
-  email: string;
-  name: string;
-  dateOfBirth: string;
-  phoneNumber: string;
-}
+export type CreateCategoryBody = { type?: FinanceEntryType, name?: string, };
 
-export interface RegisterBody {
-  email?: string;
-  name?: string;
-  phone?: string;
-  birthDate?: string;
-}
+export type CreateEntryBody = { type?: FinanceEntryType, id?: string, name?: string, categoryId?: string, categoryName?: string, amount?: number, rawAmount?: string, frequency?: FinanceFrequency, };
 
-export interface RequestCodeBody {
-  email?: string;
-}
+export type ReplaceEntriesBody = Array<FinanceEntryItem>;
 
-export interface VerifyCodeBody {
-  email?: string;
-  code?: string;
-}
+export type UpdateSettingsBody = { annualReturn?: number, years?: number, initialAmount?: number, dividendYield?: number, incomeGrowth?: number, expenseGrowth?: number, };
 
-export interface RefreshBody {
-  refreshToken?: string;
-}
+export type BankAccount = { accountId: string, name: string, officialName: string | null, mask: string | null, type: string, subtype: string | null, currentBalance: number | null, availableBalance: number | null, isoCurrencyCode: string | null, };
 
-export interface LogoutBody {
-  refreshToken?: string;
-}
+export type BankTransaction = { transactionId: string, accountId: string, date: string, name: string, merchantName: string | null, amount: number, isoCurrencyCode: string | null, 
+/**
+ * Raw Plaid category array (empty for manual transactions)
+ */
+category: Array<string>, pending: boolean, 
+/**
+ * Effective flow direction — always set; user can override via PATCH
+ */
+flow: FinanceEntryType, 
+/**
+ * Plaid personal_finance_category primary (e.g. FOOD_AND_DRINK, TRANSFER_IN)
+ */
+personalFinanceCategory: string | null, 
+/**
+ * Plaid personal_finance_category detailed (e.g. RESTAURANTS, GROCERIES)
+ */
+personalFinanceCategoryDetailed: string | null, 
+/**
+ * User-selected category id (null = auto-detected)
+ */
+categoryId: string | null, 
+/**
+ * Resolved name for categoryId
+ */
+categoryName: string | null, 
+/**
+ * Optional sub-category under the main category
+ */
+subCategoryId: string | null, subCategoryName: string | null, 
+/**
+ * When true, excluded from home-page summary totals
+ */
+isInternal: boolean, };
 
-export interface FinanceEntryItem {
-  id?: string;
-  name?: string;
-  categoryId?: string;
-  categoryName?: string;
-  amount?: number;
-  rawAmount?: string;
-  frequency?: FinanceFrequency;
-}
+export type CreateManualTransactionBody = { name?: string, date?: string, amount?: number, flow?: FinanceEntryType, categoryId?: string | null, subCategoryId?: string | null, };
 
-export interface CreateCategoryBody {
-  type?: FinanceEntryType;
-  name?: string;
-}
+export type UpdateTransactionBody = { categoryId?: string | null, subCategoryId?: string | null, flow?: FinanceEntryType, isInternal?: boolean, 
+/**
+ * When true, apply the same category/flow/isInternal/subCategoryId to similar transactions using fuzzy name matching.
+ */
+applyToSimilar?: boolean, };
 
-export interface CreateEntryBody {
-  type?: FinanceEntryType;
-  id?: string;
-  name?: string;
-  categoryId?: string;
-  categoryName?: string;
-  amount?: number;
-  rawAmount?: string;
-  frequency?: FinanceFrequency;
-}
+export type PlaidConnection = { itemId: string, institutionName: string | null, lastSyncAt: string | null, accounts: Array<BankAccount>, };
 
-export type ReplaceEntriesBody = FinanceEntryItem[];
+export type BankConnectionState = { connected: boolean, 
+/**
+ * All individual bank connections for the user.
+ */
+connections: Array<PlaidConnection>, 
+/**
+ * Convenience: institution name of the first connection (null if none).
+ */
+institutionName: string | null, 
+/**
+ * Convenience: most-recent lastSyncAt across all connections.
+ */
+lastSyncAt: string | null, 
+/**
+ * All accounts merged across every connection.
+ */
+accounts: Array<BankAccount>, recentTransactions: Array<BankTransaction>, 
+/**
+ * Present on /sync responses when one or more bank items failed to sync.
+ */
+syncErrors?: Array<string>, };
 
-export type UpdateSettingsBody = Partial<InvestmentSettings>;
+export type CreateLinkTokenBody = { countryCode?: string, };
 
-export interface CreateLinkTokenBody {
-  countryCode?: string;
-}
+export type LinkTokenResponse = { linkToken: string, };
 
-export interface ExchangePublicTokenBody {
-  publicToken?: string;
-  institutionName?: string;
-}
+export type ExchangePublicTokenBody = { publicToken?: string, institutionName?: string, };
 
-export interface Budget {
-  id: string;
-  name: string;
-  categoryId: string | null;
-  categoryName: string | null;
-  amount: number;
-  period: "weekly" | "monthly" | "yearly";
-}
+export type TransactionFilters = { month?: string, flow?: FinanceEntryType, search?: string, minAmount?: number, maxAmount?: number, categoryId?: string, subCategoryId?: string, sortBy?: SortBy, sortDir?: SortDir, };
 
-export interface CreateBudgetBody {
-  name?: string;
-  categoryId?: string | null;
-  amount?: number;
-  period?: "weekly" | "monthly" | "yearly";
-}
+export type CategoryTotal = { category: string, totalAmount: number, };
 
-export interface UpdateBudgetBody {
-  name?: string;
-  categoryId?: string | null;
-  amount?: number;
-  period?: "weekly" | "monthly" | "yearly";
-}
+export type SubCategoryTotal = { categoryId: string | null, subCategoryId: string, subCategoryName: string, totalAmount: number, };
 
-export interface BudgetPlanItem {
-  id: string;
-  planId: string;
-  categoryId: string | null;
-  categoryName: string | null;
-  subCategoryId: string | null;
-  subCategoryName: string | null;
-  amount: number;
-  period: "weekly" | "biweekly" | "monthly" | "yearly";
-  flow: "income" | "expense";
-}
+export type DailyTotal = { date: string, totalAmount: number, };
 
-export interface BudgetPlan {
-  id: string;
-  name: string;
-  isFavorite: boolean;
-  items: BudgetPlanItem[];
-}
+export type TransactionSummary = { totalIncome: number, totalExpenses: number, transferCount: number, expenseTransactionCount: number, categoryBreakdown: Array<CategoryTotal>, subCategoryBreakdown: Array<SubCategoryTotal>, dailyExpenseBreakdown: Array<DailyTotal>, };
 
-export interface CreateBudgetPlanBody {
-  name?: string;
-  items?: Array<{
-    categoryId?: string | null;
-    subCategoryId?: string | null;
-    amount?: number;
-    period?: "weekly" | "biweekly" | "monthly" | "yearly";
-    flow?: "income" | "expense";
-  }>;
-}
+export type CombinedTransactionSummary = { current: TransactionSummary, previous: TransactionSummary | null, };
 
-export interface UpdateBudgetPlanBody {
-  name?: string;
-  items?: Array<{
-    categoryId?: string | null;
-    subCategoryId?: string | null;
-    amount?: number;
-    period?: "weekly" | "biweekly" | "monthly" | "yearly";
-    flow?: "income" | "expense";
-  }>;
-}
+export type PagedTransactionsResult = { transactions: Array<BankTransaction>, total: number, page: number, pageSize: number, totalPages: number, };
+
+export type Budget = { id: string, name: string, categoryId: string | null, categoryName: string | null, amount: number, period: BudgetPeriod, };
+
+export type CreateBudgetBody = { name?: string, categoryId?: string | null, amount?: number, period?: BudgetPeriod, };
+
+export type BudgetPlanItem = { id: string, planId: string, categoryId: string | null, categoryName: string | null, subCategoryId: string | null, subCategoryName: string | null, amount: number, period: FinanceFrequency, flow: FinanceEntryType, };
+
+export type BudgetPlan = { id: string, name: string, isFavorite: boolean, items: Array<BudgetPlanItem>, };
+
+export type BudgetPlanItemInput = { categoryId?: string | null, subCategoryId?: string | null, amount?: number, period?: FinanceFrequency, flow?: FinanceEntryType, };
+
+export type CreateBudgetPlanBody = { name?: string, items?: Array<BudgetPlanItemInput>, };
+
+export type UpdateBudgetBody = CreateBudgetBody;
+
+export type UpdateBudgetPlanBody = CreateBudgetPlanBody;

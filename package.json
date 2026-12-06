@@ -3,10 +3,17 @@
   "private": true,
   "scripts": {
     "dev:frontend": "npm --prefix apps/frontend run dev",
-    "dev:backend": "npm --prefix apps/backend run dev",
+    "dev:backend": "cargo run --manifest-path apps/backend/Cargo.toml",
     "check:frontend": "npm --prefix apps/frontend run check",
-    "check:backend": "npm --prefix apps/backend run typecheck",
+    "check:backend": "cargo clippy --manifest-path apps/backend/Cargo.toml --all-targets -- -D warnings",
+    "test:backend": "cargo test --manifest-path apps/backend/Cargo.toml",
     "build:frontend": "npm --prefix apps/frontend run build",
-    "build:backend": "npm --prefix apps/backend run build"
+    "build:backend": "cargo build --release --manifest-path apps/backend/Cargo.toml",
+    "gen:types": "cargo run --quiet --manifest-path apps/backend/Cargo.toml --bin export-types",
+    "db:up": "docker compose -f apps/backend/docker-compose.yml up -d postgres",
+    "db:down": "docker compose -f apps/backend/docker-compose.yml down",
+    "db:logs": "docker compose -f apps/backend/docker-compose.yml logs -f postgres",
+    "db:reset": "docker compose -f apps/backend/docker-compose.yml down -v && docker compose -f apps/backend/docker-compose.yml up -d postgres",
+    "db:seed-categories": "docker compose -f apps/backend/docker-compose.yml exec -T postgres psql -U postgres -d finance_app -f /docker-entrypoint-initdb.d/02-seed-categories.sql"
   }
 }

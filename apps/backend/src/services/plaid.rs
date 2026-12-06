@@ -1,0 +1,307 @@
+//! Connecting banks and syncing their transactions through Plaid.
+
+use std::collections::HashMap;
+
+use axum::http::StatusCode;
+
+use crate::crypto::encrypt_plaid_token;
+use crate::error::{AppError, AppResult};
+use crate::models::{
+    BankAccount, BankConnectionState, BankTransaction, FinanceEntryType, LinkTokenResponse,
+};
+use crate::plaid::{
+    normalize_country_code, PlaidAccount, PlaidClient, PlaidError, PlaidTransaction,
+};
+use crate::repositories::plaid::{self as plaid_repo, ItemSnapshot};
+use crate::state::AppState;
+
+fn client(state: &AppState) -> AppResult<&PlaidClient> {
+    state
+        .plaid
+        .as_ref()
+        .ok_or_else(|| AppError::internal("Plaid credentials are missing on the backend"))
+}
+
+/// Plaid refused the request: pass its explanation on as a 502 (a problem with an upstream service).
+fn upstream(error: PlaidError) -> AppError {
+    match error {
+        PlaidError::Api { .. } => AppError::new(StatusCode::BAD_GATEWAY, error.to_string()),
+        PlaidError::Transport(e) => AppError::Internal(e.into()),
+    }
+}
+
+fn to_account(account: PlaidAccount) -> BankAccount {
+    BankAccount {
+        account_id: account.account_id,
+        name: account.name,
+        official_name: account.official_name,
+        mask: account.mask,
+        kind: account.kind,
+        subtype: account.subtype,
+        current_balance: account.balances.current,
+        available_balance: account.balances.available,
+        iso_currency_code: account.balances.iso_currency_code,
+    }
+}
+
+fn to_transaction(tx: PlaidTransaction) -> BankTransaction {
+    let pfc = tx.personal_finance_category;
+    BankTransaction {
+        transaction_id: tx.transaction_id,
+        account_id: tx.account_id,
+        date: tx.date,
+        name: tx.name,
+        merchant_name: tx.merchant_name,
+        amount: tx.amount.abs(),
+        iso_currency_code: tx.iso_currency_code,
+        category: tx.category.unwrap_or_default(),
+        pending: tx.pending,
+        // Plaid amounts are positive for money out, negative for money in.
+        flow: if tx.amount < 0.0 {
+            FinanceEntryType::Income
+        } else {
+            FinanceEntryType::Expense
+        },
+        personal_finance_category: pfc.as_ref().map(|c| c.primary.clone()),
+        personal_finance_category_detailed: pfc.map(|c| c.detailed),
+        category_id: None,
+        category_name: None,
+        sub_category_id: None,
+        sub_category_name: None,
+        is_internal: false,
+    }
+}
+
+/// The changes since a cursor, with every page fetched.
+#[derive(Default)]
+struct SyncDelta {
+    cursor: Option<String>,
+    /// Added or modified transactions, by id (a later page wins).
+    upserted: HashMap<String, BankTransaction>,
+    removed: Vec<String>,
+}
+
+impl SyncDelta {
+    /// Applies `next` on top of `self`.
+    fn merge(mut self, next: SyncDelta) -> Self {
+        for id in &next.removed {
+            self.upserted.remove(id);
+        }
+        self.upserted.extend(next.upserted);
+        self.removed.extend(next.removed);
+        self.cursor = next.cursor.or(self.cursor);
+        self
+    }
+}
+
+async fn fetch_delta(
+    plaid: &PlaidClient,
+    access_token: &str,
+    cursor: Option<String>,
+) -> Result<SyncDelta, PlaidError> {
+    let mut delta = SyncDelta {
+        cursor,
+        ..SyncDelta::default()
+    };
+    loop {
+        let page = plaid
+            .sync_transactions(access_token, delta.cursor.as_deref())
+            .await?;
+        for tx in page.added.into_iter().chain(page.modified) {
+            delta
+                .upserted
+                .insert(tx.transaction_id.clone(), to_transaction(tx));
+        }
+        for removed in page.removed {
+            delta.upserted.remove(&removed.transaction_id);
+            delta.removed.push(removed.transaction_id);
+        }
+        delta.cursor = Some(page.next_cursor);
+        if !page.has_more {
+            return Ok(delta);
+        }
+    }
+}
+
+pub async fn connection_state(state: &AppState, user_id: &str) -> AppResult<BankConnectionState> {
+    plaid_repo::connection_state(&state.db, user_id).await
+}
+
+pub async fn create_link_token(
+    state: &AppState,
+    user_id: &str,
+    country_code: Option<&str>,
+) -> AppResult<LinkTokenResponse> {
+    let country = normalize_country_code(country_code);
+    let link_token = client(state)?
+        .create_link_token(user_id, &country)
+        .await
+        .map_err(upstream)?;
+    Ok(LinkTokenResponse { link_token })
+}
+
+/// Finishes connecting a bank: exchanges Plaid Link's public token, then imports its full history.
+pub async fn exchange_public_token(
+    state: &AppState,
+    user_id: &str,
+    public_token: Option<String>,
+    institution_name: Option<String>,
+) -> AppResult<BankConnectionState> {
+    let plaid = client(state)?;
+    let public_token = super::required_text(public_token, "publicToken")?;
+    let exchange = plaid
+        .exchange_public_token(&public_token)
+        .await
+        .map_err(upstream)?;
+
+    // Plaid often has only recent transactions ready on the first pass; a second pass from the
+    // returned cursor picks up the rest of the history.
+    let first = fetch_delta(plaid, &exchange.access_token, None)
+        .await
+        .map_err(upstream)?;
+    let second = fetch_delta(plaid, &exchange.access_token, first.cursor.clone())
+        .await
+        .map_err(upstream)?;
+    let delta = first.merge(second);
+    let accounts: Vec<BankAccount> = plaid
+        .account_balances(&exchange.access_token)
+        .await
+        .map_err(upstream)?
+        .into_iter()
+        .map(to_account)
+        .collect();
+
+    let transactions: Vec<BankTransaction> = delta.upserted.into_values().collect();
+    let snapshot = ItemSnapshot {
+        item_id: &exchange.item_id,
+        encrypted_access_token: encrypt_plaid_token(
+            &exchange.access_token,
+            &state.config.plaid_token_encryption_secret,
+        )?,
+        institution_name: institution_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty()),
+        cursor: delta.cursor.as_deref(),
+        accounts: &accounts,
+        transactions: &transactions,
+        removed_transaction_ids: &delta.removed,
+        prune_missing_transactions: true,
+    };
+    plaid_repo::save_snapshot(&state.db, user_id, &snapshot).await?;
+    plaid_repo::connection_state(&state.db, user_id).await
+}
+
+/// Pulls new changes for every connected bank. One bank failing doesn't stop the others; its
+/// error is reported in `syncErrors`. Fails only if every bank failed.
+pub async fn sync_all(state: &AppState, user_id: &str) -> AppResult<BankConnectionState> {
+    let plaid = client(state)?;
+    let secret = &state.config.plaid_token_encryption_secret;
+    let items = plaid_repo::list_items(&state.db, user_id, secret).await?;
+    if items.is_empty() {
+        return Err(AppError::bad_request("No bank account connected"));
+    }
+
+    let mut sync_errors = Vec::new();
+    for item in &items {
+        let result: AppResult<()> = async {
+            let delta = fetch_delta(plaid, &item.access_token, item.cursor.clone())
+                .await
+                .map_err(upstream)?;
+            let accounts: Vec<BankAccount> = plaid
+                .account_balances(&item.access_token)
+                .await
+                .map_err(upstream)?
+                .into_iter()
+                .map(to_account)
+                .collect();
+            let transactions: Vec<BankTransaction> = delta.upserted.into_values().collect();
+            let snapshot = ItemSnapshot {
+                item_id: &item.item_id,
+                encrypted_access_token: encrypt_plaid_token(&item.access_token, secret)?,
+                institution_name: item.institution_name.as_deref(),
+                cursor: delta.cursor.as_deref(),
+                accounts: &accounts,
+                transactions: &transactions,
+                removed_transaction_ids: &delta.removed,
+                prune_missing_transactions: false,
+            };
+            plaid_repo::save_snapshot(&state.db, user_id, &snapshot).await
+        }
+        .await;
+
+        match result {
+            Ok(()) => {}
+            Err(AppError::Status(_, message)) => {
+                tracing::error!(item_id = %item.item_id, "Plaid sync skipped: {message}");
+                sync_errors.push(format!("item {}: {message}", item.item_id));
+            }
+            Err(AppError::Internal(error)) => {
+                tracing::error!(item_id = %item.item_id, "sync failed: {error:#}");
+                sync_errors.push(format!("item {}: internal error", item.item_id));
+            }
+        }
+    }
+
+    if sync_errors.len() == items.len() {
+        return Err(AppError::new(
+            StatusCode::BAD_GATEWAY,
+            format!("All bank syncs failed: {}", sync_errors.join("; ")),
+        ));
+    }
+
+    let mut connection = plaid_repo::connection_state(&state.db, user_id).await?;
+    if !sync_errors.is_empty() {
+        connection.sync_errors = Some(sync_errors);
+    }
+    Ok(connection)
+}
+
+pub async fn disconnect(state: &AppState, user_id: &str, item_id: Option<&str>) -> AppResult<()> {
+    plaid_repo::disconnect(&state.db, user_id, item_id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tx(id: &str) -> BankTransaction {
+        to_transaction(PlaidTransaction {
+            transaction_id: id.into(),
+            account_id: "a".into(),
+            date: "2026-01-01".into(),
+            name: "n".into(),
+            merchant_name: None,
+            amount: -10.0,
+            iso_currency_code: None,
+            category: None,
+            pending: false,
+            personal_finance_category: None,
+        })
+    }
+
+    #[test]
+    fn negative_plaid_amounts_are_income() {
+        let t = tx("1");
+        assert_eq!(t.flow, FinanceEntryType::Income);
+        assert_eq!(t.amount, 10.0);
+    }
+
+    #[test]
+    fn merging_deltas_applies_removals_and_keeps_latest_cursor() {
+        let first = SyncDelta {
+            cursor: Some("c1".into()),
+            upserted: [("1".to_string(), tx("1")), ("2".to_string(), tx("2"))].into(),
+            removed: vec![],
+        };
+        let second = SyncDelta {
+            cursor: Some("c2".into()),
+            upserted: HashMap::new(),
+            removed: vec!["1".into()],
+        };
+        let merged = first.merge(second);
+        assert_eq!(merged.cursor.as_deref(), Some("c2"));
+        assert!(merged.upserted.contains_key("2"));
+        assert!(!merged.upserted.contains_key("1"));
+    }
+}

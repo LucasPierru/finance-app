@@ -1,0 +1,65 @@
+[package]
+name = "finance-backend"
+version = "0.1.0"
+edition = "2021"
+publish = false
+default-run = "finance-backend"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "finance-backend"
+path = "src/main.rs"
+
+[[bin]]
+name = "export-types"
+path = "src/bin/export_types.rs"
+
+[dependencies]
+# Web server
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+
+# Database
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "json", "macros"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ts-rs = { version = "10", features = ["no-serde-warnings"] }
+
+# Auth and crypto
+jsonwebtoken = "9"
+sha2 = "0.10"
+hkdf = "0.12"
+aes-gcm = "0.10"
+base64 = "0.22"
+hex = "0.4"
+rand = "0.8"
+subtle = "2"
+uuid = { version = "1", features = ["v4"] }
+
+# Outgoing HTTP (Plaid) and email
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
+
+# Utilities
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+# Make every failure path explicit: no panicking shortcuts in application code.
+unwrap_used = "deny"
+expect_used = "deny"

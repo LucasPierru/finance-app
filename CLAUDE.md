@@ -7,52 +7,43 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Monorepo with three packages:
 
 - `apps/frontend` — SvelteKit 2 / Svelte 5 app (Vite, Tailwind CSS 4, shadcn-svelte/bits-ui, chart.js)
-- `apps/backend` — Express 5 API (TypeScript, PostgreSQL, JWT auth, Plaid, Nodemailer)
-- `packages/shared-types` — shared TypeScript interfaces consumed directly from source (no build step) by both apps
+- `apps/backend` — Rust API (axum, sqlx/PostgreSQL, JWT auth, Plaid over REST, lettre for email)
+- `packages/shared-types` — TypeScript API types **generated from the Rust backend**, consumed from source by the frontend
 
 ## Commands (run from repo root)
 
 ```bash
 npm run dev:frontend       # start frontend dev server (port 5173)
-npm run dev:backend        # start backend dev server (port 4000, tsx watch)
+npm run dev:backend        # cargo run (port 4000)
 npm run check:frontend     # svelte-check type checking
-npm run check:backend      # tsc --noEmit type checking
+npm run check:backend      # cargo clippy, warnings are errors
+npm run test:backend       # cargo test; set TEST_DATABASE_URL to also run tests/db_plaid.rs against a scratch DB
+npm run gen:types          # regenerate packages/shared-types/src/index.ts from Rust
 npm run build:frontend
-npm run build:backend
+npm run build:backend      # release binary
 ```
 
-Backend database (Docker required):
+Database (Docker required): `npm run db:up`, `db:down`, `db:reset` (wipe volume), `db:seed-categories`. PostgreSQL maps to port 5433; `sql/schema.sql` and the seed run on first start.
 
-```bash
-cd apps/backend
-npm run db:up              # start PostgreSQL container (maps to port 5433)
-npm run db:down
-npm run db:reset           # wipe volume and restart
-npm run db:seed-categories # seed category data
-```
+## Backend architecture (`apps/backend`, Rust)
 
-There are no test scripts.
+Entry point `src/main.rs` (config, DB pool, server); the router is built in `src/lib.rs::app`. Routes are under `/v1/{auth,budgets,plaid,settings,transactions,user}`; everything except `/v1/auth` and `/health` sits behind the `require_auth` route layer.
 
-## Backend architecture
-
-Entry point: `src/index.ts` — registers CORS, JSON middleware, and four route groups under `/api/{auth,budget,finance,plaid}`. All routes except `/api/auth` are protected by the `requireAuth` middleware.
-
-Layer structure (top → bottom):
+Layers (top → bottom):
 
 | Layer | Path | Purpose |
 |---|---|---|
-| Routes | `src/routes/` | Express routers, parameter parsing, HTTP response |
-| Services | `src/services/` | Business logic, transactions |
-| Repositories | `src/repositories/` | SQL queries via `pg` pool |
-| DB | `src/db/pool.ts` | Single `pg.Pool` instance |
+| Routes | `src/routes/` | axum handlers: extract input, call a service, shape the response |
+| Services | `src/services/` | Validation and business rules |
+| Repositories | `src/repositories/` | SQL via sqlx (runtime-checked queries, `QueryBuilder` for dynamic filters) |
 
-**Path aliases** (configured in `tsconfig.json`): `@config/*`, `@db/*`, `@lib/*`, `@middleware/*`, `@repositories/*`, `@routes/*`, `@schemas/*`, `@services/*`.
+Other modules: `config.rs` (env), `error.rs` (`AppError`/`AppResult`), `extract.rs` (`CurrentUser`, `JsonBody`), `jwt.rs`, `cookies.rs`, `crypto.rs` (hashing, Plaid token AES-GCM), `plaid.rs` (REST client), `mailer.rs`, `rate_limit.rs`, `models.rs` (API contract).
 
-**Error handling**: throw `AppError(statusCode, message)` from `@lib/errors`; the global error handler in `index.ts` maps it to the correct HTTP status.
+**Errors**: return `AppError::bad_request/unauthorized/not_found/new(status, msg)`; any other error converts via `?` into `AppError::Internal`, which is logged and returned as a generic 500. Responses are always `{ "message": ... }`.
 
-**Auth**: passwordless email OTP. Flow: `POST /api/auth/request-code` → `POST /api/auth/verify-code` → access+refresh JWT pair set as `HttpOnly` cookies. `requireAuth` middleware accepts either cookie or `Authorization: Bearer` header. Refresh tokens are stored hashed in the database; rotation happens on every `/api/auth/refresh` call.
+**Auth**: passwordless email OTP. `POST /v1/auth/request-code` → `POST /v1/auth/verify-code` → access+refresh JWT pair set as `HttpOnly` cookies. Handlers take `CurrentUser`, which accepts the cookie or `Authorization: Bearer`. Refresh tokens are stored hashed; each refresh rotates them. Without SMTP settings, codes are printed to the console.
 
-**Plaid**: `src/lib/plaid.ts` exports a `plaidClient` singleton. Bank tokens are AES-encrypted at rest via `src/lib/plaid-token-crypto.ts`.
+**Conventions**: no `unwrap`/`expect` outside tests (clippy denies them); NUMERIC columns are cast to `float8` and dates formatted with `TO_CHAR` in SQL; build output goes to `target/` (set `CARGO_TARGET_DIR` outside OneDrive to keep builds fast).
 
 ## Frontend architecture
 
@@ -77,16 +68,16 @@ Route-specific request helpers in `$lib/requests/{auth,budget,finance,plaid,tran
 
 ## Shared types
 
-`packages/shared-types/src/index.ts` is the single source of truth for all request/response shapes, domain models (`FinanceEntry`, `BudgetPlan`, `BankTransaction`, etc.) and body types. Both apps import from `@finance-app/shared-types` (resolved directly to the TypeScript source — no compilation needed).
+`apps/backend/src/models.rs` is the single source of truth for all request/response shapes. `npm run gen:types` writes `packages/shared-types/src/index.ts` (never edit it by hand); the `typescript_bindings_are_up_to_date` test fails if it is stale. The frontend imports from `@finance-app/shared-types`.
 
-When adding a new API contract, define the types here first.
+When adding a new API contract, add the Rust type to `models.rs` and to the `export!` list there, then regenerate.
 
 ## Environment variables
 
-Backend `.env` (see `src/config/env.ts` for full list):
+Backend `apps/backend/.env` (see `src/config.rs` for the full list):
 
 - `DATABASE_URL` — required
-- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
+- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `PLAID_TOKEN_ENCRYPTION_SECRET` (all required when `APP_ENV=production`)
 - `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` (`sandbox`/`development`/`production`)
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`
 - `FRONTEND_ORIGIN` (default `http://localhost:5173`)
