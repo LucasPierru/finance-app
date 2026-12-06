@@ -18,6 +18,7 @@
   import { formatCurrency } from "$lib/utils/format";
   import { getMonthKey } from "$lib/utils/date";
   import { Star, Pencil, Trash2, X } from "lucide-svelte";
+  import { errorMessage, notify } from "$lib/stores/notifications";
 
   const financeState = $derived(page.data.initialFinanceState ?? emptyFinanceState);
   const bankState = $derived(page.data.initialBankState ?? emptyBankState);
@@ -105,8 +106,8 @@
     try {
       await httpPutBudgetPlanFavorite(planId);
       budgetPlans = budgetPlans.map((p) => ({ ...p, isFavorite: p.id === planId }));
-    } catch {
-      // ignore
+    } catch (error) {
+      notify(`The favorite plan couldn't be changed (${errorMessage(error, "network error")}).`);
     }
   }
 
@@ -122,8 +123,8 @@
       await httpDeleteBudgetPlan(deletingPlan.id);
       budgetPlans = budgetPlans.filter((p) => p.id !== deletingPlan!.id);
       deletingPlan = null;
-    } catch {
-      // ignore
+    } catch (error) {
+      notify(`The plan couldn't be deleted (${errorMessage(error, "network error")}).`);
     } finally {
       deleteLoading = false;
     }

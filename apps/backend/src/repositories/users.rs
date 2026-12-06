@@ -62,11 +62,14 @@ pub async fn mark_email_verified(db: impl PgExecutor<'_>, user_id: &str) -> AppR
 
 pub struct Profile<'a> {
     pub name: &'a str,
-    pub phone: &'a str,
+    pub phone: Option<&'a str>,
     /// `YYYY-MM-DD`
     pub birth_date: &'a str,
 }
 
+/// Creates the user with this profile, or fills in the profile of an existing user who has none
+/// yet (they signed in before registering). An existing profile is never overwritten: registering
+/// happens before the email is verified, so it must not let anyone change someone else's details.
 pub async fn upsert_profile_by_email(
     db: impl PgExecutor<'_>,
     email: &str,
@@ -76,9 +79,9 @@ pub async fn upsert_profile_by_email(
         "INSERT INTO users (id, email, name, phone, birth_date, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5::date, NOW(), NOW())
          ON CONFLICT (email) WHERE email IS NOT NULL DO UPDATE SET
-           name = EXCLUDED.name,
-           phone = EXCLUDED.phone,
-           birth_date = EXCLUDED.birth_date,
+           name = COALESCE(users.name, EXCLUDED.name),
+           phone = CASE WHEN users.name IS NULL THEN EXCLUDED.phone ELSE users.phone END,
+           birth_date = COALESCE(users.birth_date, EXCLUDED.birth_date),
            updated_at = NOW()
          RETURNING {USER_COLUMNS}"
     ))

@@ -17,13 +17,15 @@ npm run dev:frontend       # start frontend dev server (port 5173)
 npm run dev:backend        # cargo run (port 4000)
 npm run check:frontend     # svelte-check type checking
 npm run check:backend      # cargo clippy, warnings are errors
-npm run test:backend       # cargo test; set TEST_DATABASE_URL to also run tests/db_plaid.rs against a scratch DB
+npm run test:backend       # cargo test; set TEST_DATABASE_URL to also run tests/api.rs (end-to-end) and tests/db_plaid.rs against a scratch DB
 npm run gen:types          # regenerate packages/shared-types/src/index.ts from Rust
 npm run build:frontend
 npm run build:backend      # release binary
 ```
 
-Database (Docker required): `npm run db:up`, `db:down`, `db:reset` (wipe volume), `db:seed-categories`. PostgreSQL maps to port 5433; `sql/schema.sql` and the seed run on first start.
+Database (Docker required): `npm run db:up`, `db:down`, `db:reset` (wipe volume), `db:seed-categories`. PostgreSQL maps to port 5433; `sql/schema.sql` and the seed run on first start. Schema changes go in `sql/schema.sql`, plus a `sql/migration-NNN-*.sql` for existing databases.
+
+CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, clippy and all backend tests against a Postgres service, then the frontend type check and build.
 
 ## Backend architecture (`apps/backend`, Rust)
 
@@ -42,6 +44,8 @@ Other modules: `config.rs` (env), `error.rs` (`AppError`/`AppResult`), `extract.
 **Errors**: return `AppError::bad_request/unauthorized/not_found/new(status, msg)`; any other error converts via `?` into `AppError::Internal`, which is logged and returned as a generic 500. Responses are always `{ "message": ... }`.
 
 **Auth**: passwordless email OTP. `POST /v1/auth/request-code` → `POST /v1/auth/verify-code` → access+refresh JWT pair set as `HttpOnly` cookies. Handlers take `CurrentUser`, which accepts the cookie or `Authorization: Bearer`. Refresh tokens are stored hashed; each refresh rotates them. Without SMTP settings, codes are printed to the console.
+
+**Categories**: `user_id IS NULL` rows are the shared defaults; any other row is private to its user. Every category query must be scoped to the defaults plus the current user's own (see `repositories/categories.rs`, `check_usable` for ids coming from requests).
 
 **Conventions**: no `unwrap`/`expect` outside tests (clippy denies them); NUMERIC columns are cast to `float8` and dates formatted with `TO_CHAR` in SQL; build output goes to `target/` (set `CARGO_TARGET_DIR` outside OneDrive to keep builds fast).
 
@@ -62,7 +66,9 @@ Route-specific request helpers in `$lib/requests/{auth,budget,finance,plaid,tran
 
 `httpGetAuthMe` and `httpPostAuthRefresh` in `$lib/requests/auth.ts` are the only exceptions — they call `fetch` directly to return a raw `Response` so `$lib/server/auth.ts` can inspect `Set-Cookie` headers.
 
-**State**: Svelte stores in `$lib/stores/` hold client-side finance, auth, and banking state. Server-loaded data flows in via page `data` props; stores are initialized from that.
+**State**: Svelte stores in `$lib/stores/` hold client-side finance, auth, and banking state. Server-loaded data flows in via page `data` props; the root `+layout.svelte` loads the finance stores (`hydrateFinanceState`) whenever the layout data changes. The revenues, costs and settings stores save every change; a failed save shows a message and restores the last saved value, and if the initial load failed (`initialFinanceState: null`) saving stays off.
+
+**Errors shown to the user**: call `notify(message)` from `$lib/stores/notifications` (rendered by `Notices.svelte` in the root layout) instead of only logging to the console.
 
 **UI components**: shadcn-svelte primitives in `$lib/components/ui/`; feature components directly in `$lib/components/`.
 

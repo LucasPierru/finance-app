@@ -17,22 +17,25 @@ use super::{optional_text, required_number, required_text};
 
 // ── Categories ────────────────────────────────────────────────────────────────
 
-pub async fn list_categories(state: &AppState) -> AppResult<Vec<FinanceCategory>> {
-    categories::list(&state.db).await
+/// The shared default categories plus the user's own.
+pub async fn list_categories(state: &AppState, user_id: &str) -> AppResult<Vec<FinanceCategory>> {
+    categories::list(&state.db, user_id).await
 }
 
-/// Returns the existing category with that name (any case), or creates it.
+/// Returns the category with that name (any case) among the defaults and the user's own, or
+/// creates it for this user only.
 pub async fn add_category(
     state: &AppState,
+    user_id: &str,
     body: CreateCategoryBody,
 ) -> AppResult<FinanceCategory> {
     let kind = body
         .kind
         .ok_or_else(|| AppError::bad_request("type must be income or expense"))?;
     let name = required_text(body.name, "Category name")?;
-    match categories::find_by_name(&state.db, &name, kind).await? {
+    match categories::find_by_name(&state.db, user_id, &name, kind).await? {
         Some(existing) => Ok(existing),
-        None => categories::create(&state.db, kind, &name).await,
+        None => categories::create(&state.db, user_id, kind, &name).await,
     }
 }
 
@@ -90,10 +93,11 @@ fn validate_item(item: FinanceEntryItem) -> AppResult<ValidEntry> {
     )
 }
 
-/// Finds the entry's category by id, or by name/keyword, creating it if the name is new.
-/// `cache` avoids repeating lookups when resolving many entries at once.
+/// Finds the entry's category by id, or by name/keyword, creating it for the user if the name is
+/// new. `cache` avoids repeating lookups when resolving many entries at once.
 async fn resolve_category(
     state: &AppState,
+    user_id: &str,
     kind: FinanceEntryType,
     entry: ValidEntry,
     cache: &mut HashMap<String, FinanceCategory>,
@@ -103,7 +107,7 @@ async fn resolve_category(
         match cache.get(&key) {
             Some(category) => category.clone(),
             None => {
-                let category = categories::find_by_id(&state.db, id, kind)
+                let category = categories::find_by_id(&state.db, user_id, id, kind)
                     .await?
                     .ok_or_else(|| AppError::bad_request("Unknown categoryId for finance item"))?;
                 cache.insert(key, category.clone());
@@ -116,13 +120,13 @@ async fn resolve_category(
         match cache.get(&key) {
             Some(category) => category.clone(),
             None => {
-                let found = match categories::find_by_name(&state.db, name, kind).await? {
+                let found = match categories::find_by_name(&state.db, user_id, name, kind).await? {
                     Some(category) => Some(category),
-                    None => categories::find_by_keyword(&state.db, name, kind).await?,
+                    None => categories::find_by_keyword(&state.db, user_id, name, kind).await?,
                 };
                 let category = match found {
                     Some(category) => category,
-                    None => categories::create(&state.db, kind, name).await?,
+                    None => categories::create(&state.db, user_id, kind, name).await?,
                 };
                 cache.insert(key, category.clone());
                 category
@@ -175,7 +179,7 @@ pub async fn add_entry(
         body.raw_amount,
         body.frequency,
     )?;
-    let resolved = resolve_category(state, kind, entry, &mut HashMap::new()).await?;
+    let resolved = resolve_category(state, user_id, kind, entry, &mut HashMap::new()).await?;
     entries::insert(&state.db, user_id, kind, &resolved).await
 }
 
@@ -194,7 +198,7 @@ pub async fn replace_entries(
     let mut cache = HashMap::new();
     let mut resolved = Vec::with_capacity(valid.len());
     for entry in valid {
-        resolved.push(resolve_category(state, kind, entry, &mut cache).await?);
+        resolved.push(resolve_category(state, user_id, kind, entry, &mut cache).await?);
     }
     entries::replace_all(&state.db, user_id, kind, &resolved).await
 }
@@ -212,14 +216,41 @@ pub async fn update_settings(
 ) -> AppResult<InvestmentSettings> {
     let settings = match body {
         None => InvestmentSettings::default(),
-        Some(body) => InvestmentSettings {
-            annual_return: required_number(body.annual_return, "annualReturn")?,
-            years: required_number(body.years, "years")?,
-            initial_amount: required_number(body.initial_amount, "initialAmount")?,
-            dividend_yield: required_number(body.dividend_yield, "dividendYield")?,
-            income_growth: required_number(body.income_growth, "incomeGrowth")?,
-            expense_growth: required_number(body.expense_growth, "expenseGrowth")?,
-        },
+        Some(body) => {
+            // The projection-page fields are optional: when left out, the saved value is kept.
+            let saved = settings::get(&state.db, user_id).await?;
+            let keep = |value: Option<f64>, field: &str, current: f64| match value {
+                None => Ok(current),
+                some => required_number(some, field),
+            };
+            let fi_target = keep(body.fi_target, "fiTarget", saved.fi_target)?;
+            if fi_target < 0.0 {
+                return Err(AppError::bad_request("fiTarget must not be negative"));
+            }
+            InvestmentSettings {
+                annual_return: required_number(body.annual_return, "annualReturn")?,
+                years: required_number(body.years, "years")?,
+                initial_amount: required_number(body.initial_amount, "initialAmount")?,
+                dividend_yield: required_number(body.dividend_yield, "dividendYield")?,
+                income_growth: required_number(body.income_growth, "incomeGrowth")?,
+                expense_growth: required_number(body.expense_growth, "expenseGrowth")?,
+                fi_target,
+                pessimistic_return: keep(
+                    body.pessimistic_return,
+                    "pessimisticReturn",
+                    saved.pessimistic_return,
+                )?,
+                optimistic_return: keep(
+                    body.optimistic_return,
+                    "optimisticReturn",
+                    saved.optimistic_return,
+                )?,
+                show_pessimistic: body.show_pessimistic.unwrap_or(saved.show_pessimistic),
+                show_optimistic: body.show_optimistic.unwrap_or(saved.show_optimistic),
+                inflation_rate: keep(body.inflation_rate, "inflationRate", saved.inflation_rate)?,
+                show_real_values: body.show_real_values.unwrap_or(saved.show_real_values),
+            }
+        }
     };
     settings::save(&state.db, user_id, &settings).await?;
     Ok(settings)
@@ -228,7 +259,7 @@ pub async fn update_settings(
 pub async fn financial_profile(state: &AppState, user_id: &str) -> AppResult<FinanceState> {
     let (all_entries, categories, investment_settings) = tokio::try_join!(
         entries::list(&state.db, user_id, None),
-        categories::list(&state.db),
+        categories::list(&state.db, user_id),
         settings::get(&state.db, user_id),
     )?;
     let (revenues, costs) = all_entries

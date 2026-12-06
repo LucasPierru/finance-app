@@ -14,7 +14,9 @@
   import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "$lib/utils/finance-view";
   import { bankState as bankingStore, bankLoading, syncBankData } from "$lib/stores/banking";
   import { createTransactionRequest } from "$lib/stores/ui";
+  import { hydrateFinanceState } from "$lib/stores/finance";
   import PullToRefresh from "$lib/components/PullToRefresh.svelte";
+  import Notices from "$lib/components/Notices.svelte";
 
   const SYNC_THROTTLE_MS = 60 * 60 * 1000;
 
@@ -25,6 +27,17 @@
 
   const currentPathname = $derived(String(page.url.pathname));
   const isAuthRoute = $derived(currentPathname === "/login" || currentPathname === "/register");
+
+  // Load the saved income, expenses and settings into the stores every time the server sends them
+  // (first load, and after each invalidation), on every page.
+  let hydratedFrom: unknown = undefined;
+  $effect(() => {
+    if (isAuthRoute) return;
+    const state = page.data.initialFinanceState;
+    if (state === hydratedFrom) return;
+    hydratedFrom = state;
+    hydrateFinanceState(state);
+  });
 
   const activeMobileInnerNav = $derived(
     page.url.searchParams.get("view") === "recurring" ? "recurring" : "transactions"
@@ -71,6 +84,8 @@
     <div class="h-full bg-primary animate-progress-bar"></div>
   </div>
 {/if}
+
+<Notices />
 
 <div class="h-screen overflow-hidden bg-wf-bg text-wf-text font-sans">
   {#if isAuthRoute}

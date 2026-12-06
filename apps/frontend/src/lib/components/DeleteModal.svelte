@@ -13,12 +13,16 @@
     description,
     onconfirm,
     loading = false,
+    confirmLabel = "Delete",
+    loadingLabel = "Deleting…",
   }: {
     open: boolean;
     title?: string;
     description?: string;
     onconfirm: () => Promise<void> | void;
     loading?: boolean;
+    confirmLabel?: string;
+    loadingLabel?: string;
   } = $props();
 
   let isMobile = $state(false);
@@ -56,7 +60,7 @@
       </Drawer.Header>
       <Drawer.Footer>
         <Button variant="destructive" onclick={handleConfirm} disabled={loading}>
-          {loading ? "Deleting…" : "Delete"}
+          {loading ? loadingLabel : confirmLabel}
         </Button>
         <Button variant="outline" onclick={() => (open = false)} disabled={loading}>Cancel</Button>
       </Drawer.Footer>
@@ -84,7 +88,7 @@
             Cancel
           </Button>
           <Button variant="destructive" class="flex-1" onclick={handleConfirm} disabled={loading}>
-            {loading ? "Deleting…" : "Delete"}
+            {loading ? loadingLabel : confirmLabel}
           </Button>
         </div>
       </div>

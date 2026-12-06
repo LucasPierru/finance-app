@@ -257,8 +257,41 @@ pub async fn sync_all(state: &AppState, user_id: &str) -> AppResult<BankConnecti
     Ok(connection)
 }
 
+/// True when Plaid no longer knows the connection, so there is nothing left to revoke.
+fn already_removed(error: &PlaidError) -> bool {
+    matches!(
+        error,
+        PlaidError::Api { error_code, .. }
+            if error_code == "ITEM_NOT_FOUND" || error_code == "INVALID_ACCESS_TOKEN"
+    )
+}
+
+/// Disconnects one bank (`item_id`) or all of them: revokes each at Plaid, then deletes its
+/// accounts and synced transactions. A bank is only deleted here once Plaid has revoked it, so a
+/// failure leaves it connected and the user can try again.
 pub async fn disconnect(state: &AppState, user_id: &str, item_id: Option<&str>) -> AppResult<()> {
-    plaid_repo::disconnect(&state.db, user_id, item_id).await
+    let items = plaid_repo::list_items(
+        &state.db,
+        user_id,
+        &state.config.plaid_token_encryption_secret,
+    )
+    .await?;
+    for item in items
+        .iter()
+        .filter(|item| item_id.is_none_or(|id| item.item_id == id))
+    {
+        match client(state)?.remove_item(&item.access_token).await {
+            Ok(()) => {}
+            Err(error) if already_removed(&error) => {}
+            Err(error) => return Err(upstream(error)),
+        }
+        plaid_repo::disconnect(&state.db, user_id, Some(&item.item_id)).await?;
+    }
+    if item_id.is_none() {
+        // Also clears synced transactions whose bank is already gone.
+        plaid_repo::disconnect(&state.db, user_id, None).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -303,5 +336,21 @@ mod tests {
         assert_eq!(merged.cursor.as_deref(), Some("c2"));
         assert!(merged.upserted.contains_key("2"));
         assert!(!merged.upserted.contains_key("1"));
+    }
+
+    fn api_error(code: &str) -> PlaidError {
+        PlaidError::Api {
+            error_type: "ITEM_ERROR".into(),
+            error_code: code.into(),
+            error_message: "test".into(),
+        }
+    }
+
+    #[test]
+    fn a_bank_plaid_no_longer_knows_counts_as_removed() {
+        assert!(already_removed(&api_error("ITEM_NOT_FOUND")));
+        assert!(already_removed(&api_error("INVALID_ACCESS_TOKEN")));
+        assert!(!already_removed(&api_error("INTERNAL_SERVER_ERROR")));
+        assert!(!already_removed(&api_error("RATE_LIMIT_EXCEEDED")));
     }
 }

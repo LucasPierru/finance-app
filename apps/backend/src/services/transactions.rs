@@ -7,6 +7,7 @@ use crate::models::{
     BankTransaction, CreateManualTransactionBody, FinanceEntryType, PagedTransactionsResult,
     SortBy, SortDir, TransactionFilters, TransactionSummary, UpdateTransactionBody,
 };
+use crate::repositories::categories;
 use crate::repositories::transactions::{self, NewManualTransaction, TransactionOverride};
 use crate::state::AppState;
 
@@ -89,6 +90,13 @@ pub async fn create_manual(
     let flow = body
         .flow
         .ok_or_else(|| AppError::bad_request("flow must be 'income' or 'expense'"))?;
+    categories::check_usable(
+        &state.db,
+        user_id,
+        body.category_id.as_deref(),
+        body.sub_category_id.as_deref(),
+    )
+    .await?;
 
     let new = NewManualTransaction {
         name,
@@ -107,6 +115,13 @@ pub async fn update(
     id: &str,
     body: UpdateTransactionBody,
 ) -> AppResult<BankTransaction> {
+    categories::check_usable(
+        &state.db,
+        user_id,
+        body.category_id.as_deref(),
+        body.sub_category_id.as_deref(),
+    )
+    .await?;
     let change = TransactionOverride {
         category_id: body.category_id,
         sub_category_id: body.sub_category_id,

@@ -33,18 +33,18 @@
     }),
   );
 
-  // Scenario state (local, not persisted)
-  let bearReturn = $state(4);
-  let bullReturn = $state(10);
-  let bearEnabled = $state(true);
-  let bullEnabled = $state(true);
+  // Scenarios, FIRE target and inflation are saved with the other projection settings.
+  const bearReturn = $derived($investmentSettings.pessimisticReturn);
+  const bullReturn = $derived($investmentSettings.optimisticReturn);
+  const bearEnabled = $derived($investmentSettings.showPessimistic);
+  const bullEnabled = $derived($investmentSettings.showOptimistic);
+  const targetAmount = $derived($investmentSettings.fiTarget);
+  const showRealValues = $derived($investmentSettings.showRealValues);
+  const inflationRate = $derived($investmentSettings.inflationRate);
 
-  // FIRE target (local, not persisted)
-  let targetAmount = $state(0);
-
-  // Inflation adjustment (local, not persisted)
-  let showRealValues = $state(false);
-  let inflationRate = $state(3);
+  function toggle(key: "showPessimistic" | "showOptimistic" | "showRealValues") {
+    investmentSettings.update((settings) => ({ ...settings, [key]: !settings[key] }));
+  }
 
   const selectedPlan = $derived(budgetPlans.find((p) => p.id === selectedPlanId) ?? null);
 
@@ -372,7 +372,7 @@
       <Input
         id="fire-target"
         type="number"
-        bind:value={targetAmount}
+        bind:value={$investmentSettings.fiTarget}
         min="0"
         step="10000"
         placeholder="e.g. 1000000"
@@ -410,7 +410,7 @@
             <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pessimistic</span>
           </div>
           <button
-            onclick={() => (bearEnabled = !bearEnabled)}
+            onclick={() => toggle("showPessimistic")}
             class="w-5 h-5 rounded border transition-colors flex items-center justify-center text-xs
               {bearEnabled
               ? 'bg-[#3b82f6]/20 border-[#3b82f6]/50 text-blue-400'
@@ -422,7 +422,7 @@
         </div>
         <Input
           type="number"
-          bind:value={bearReturn}
+          bind:value={$investmentSettings.pessimisticReturn}
           min="0"
           max="50"
           step="0.5"
@@ -457,7 +457,7 @@
             <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Optimistic</span>
           </div>
           <button
-            onclick={() => (bullEnabled = !bullEnabled)}
+            onclick={() => toggle("showOptimistic")}
             class="w-5 h-5 rounded border transition-colors flex items-center justify-center text-xs
               {bullEnabled
               ? 'bg-[#3b82f6]/20 border-[#3b82f6]/50 text-blue-400'
@@ -469,7 +469,7 @@
         </div>
         <Input
           type="number"
-          bind:value={bullReturn}
+          bind:value={$investmentSettings.optimisticReturn}
           min="0"
           max="50"
           step="0.5"
@@ -506,7 +506,7 @@
     <!-- Display options bar -->
     <div class="flex items-center gap-3 mb-4">
       <button
-        onclick={() => (showRealValues = !showRealValues)}
+        onclick={() => toggle("showRealValues")}
         class="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors
           {showRealValues
           ? 'bg-violet-500/15 border-violet-500/35 text-violet-400'
@@ -520,7 +520,7 @@
           <span>Inflation</span>
           <Input
             type="number"
-            bind:value={inflationRate}
+            bind:value={$investmentSettings.inflationRate}
             min="0"
             max="20"
             step="0.1"

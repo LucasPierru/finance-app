@@ -14,14 +14,19 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_idx ON users(email) WHERE email IS NOT NULL;
 
+-- user_id NULL: a default category everyone sees (seed-categories.sql).
+-- user_id set: a category that user created, visible only to them.
 CREATE TABLE IF NOT EXISTS categories (
   id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
   name TEXT NOT NULL,
   keywords TEXT[] NOT NULL DEFAULT '{}'::text[],
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (type, name)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS categories_default_name_idx ON categories(type, name) WHERE user_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS categories_user_name_idx ON categories(user_id, type, LOWER(name)) WHERE user_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS subcategories (
   id TEXT PRIMARY KEY,
@@ -76,6 +81,14 @@ CREATE TABLE IF NOT EXISTS investment_settings (
   dividend_yield NUMERIC(8, 2) NOT NULL,
   income_growth NUMERIC(8, 2) NOT NULL,
   expense_growth NUMERIC(8, 2) NOT NULL,
+  -- Projection page: financial-independence target (0 = none), scenarios and inflation.
+  fi_target NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  pessimistic_return NUMERIC(8, 2) NOT NULL DEFAULT 4,
+  optimistic_return NUMERIC(8, 2) NOT NULL DEFAULT 10,
+  show_pessimistic BOOLEAN NOT NULL DEFAULT TRUE,
+  show_optimistic BOOLEAN NOT NULL DEFAULT TRUE,
+  inflation_rate NUMERIC(8, 2) NOT NULL DEFAULT 3,
+  show_real_values BOOLEAN NOT NULL DEFAULT FALSE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -129,21 +142,6 @@ CREATE TABLE IF NOT EXISTS plaid_accounts (
 
 CREATE INDEX IF NOT EXISTS plaid_accounts_user_idx ON plaid_accounts(user_id);
 CREATE INDEX IF NOT EXISTS plaid_accounts_item_idx ON plaid_accounts(item_id);
-
-
-
-CREATE TABLE IF NOT EXISTS budgets (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
-  name TEXT NOT NULL,
-  amount NUMERIC(14, 2) NOT NULL,
-  period TEXT NOT NULL CHECK (period IN ('weekly', 'monthly', 'yearly')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS budgets_user_idx ON budgets(user_id);
 
 CREATE TABLE IF NOT EXISTS budget_plans (
   id TEXT PRIMARY KEY,

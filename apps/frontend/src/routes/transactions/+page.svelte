@@ -29,7 +29,6 @@
   import BankEntriesPanel from "$lib/components/transactions/BankEntriesPanel.svelte";
   import MonthNavigation from "$lib/components/home/MonthNavigation.svelte";
   import SegmentedControl from "$lib/components/SegmentedControl.svelte";
-  import { hydrateFinanceState } from "$lib/stores/finance";
   import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "$lib/components/ui/card";
   import { httpPostPlaidSync } from "$lib/requests/plaid";
   import type { BankConnectionState, BankTransaction } from "@finance-app/shared-types";
@@ -167,7 +166,6 @@
   }
 
   onMount(() => {
-    hydrateFinanceState(page.data.initialFinanceState);
     searchInput = filters.search;
   });
 

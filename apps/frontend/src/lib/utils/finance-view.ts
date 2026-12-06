@@ -5,6 +5,7 @@ import type {
   ProjectionPoint,
 } from "$lib/stores/finance";
 import type { BankConnectionState, BankTransaction, FinanceCategory } from "@finance-app/shared-types";
+import { DEFAULT_INVESTMENT_SETTINGS } from "$lib/utils/investment-settings";
 
 export type { FinanceCategory };
 
@@ -56,14 +57,7 @@ export interface EffectiveFinanceView {
 export const emptyFinanceState: FinanceStatePayload = {
   revenues: [],
   costs: [],
-  investmentSettings: {
-    annualReturn: 7,
-    years: 20,
-    initialAmount: 0,
-    dividendYield: 2,
-    incomeGrowth: 2,
-    expenseGrowth: 2,
-  },
+  investmentSettings: DEFAULT_INVESTMENT_SETTINGS,
 };
 
 export const emptyBankState: BankConnectionState = {

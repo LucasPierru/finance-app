@@ -2,6 +2,11 @@ import { derived, writable } from 'svelte/store';
 import { api } from '$lib/requests/api';
 import { httpPutFinanceRevenues, httpPutFinanceCosts, httpPutFinanceSettings, httpPostFinanceEntry } from '$lib/requests/finance';
 import { bankState, categorizedBankTransactions } from '$lib/stores/banking';
+import { errorMessage, notify } from '$lib/stores/notifications';
+import { DEFAULT_INVESTMENT_SETTINGS, normalizeInvestmentSettings } from '$lib/utils/investment-settings';
+import type { InvestmentSettings } from '@finance-app/shared-types';
+
+export type { InvestmentSettings };
 
 export interface FinanceItem {
   id: string;
@@ -37,29 +42,11 @@ export const expenseCategories = [
   'Other',
 ] as const;
 
-export interface InvestmentSettings {
-  annualReturn: number;
-  years: number;
-  initialAmount: number;
-  dividendYield: number;
-  incomeGrowth: number;
-  expenseGrowth: number;
-}
-
 export interface ProjectionPoint {
   year: number;
   balance: number;
   totalInvested: number;
 }
-
-const defaultInvestmentSettings: InvestmentSettings = {
-  annualReturn: 7,
-  years: 20,
-  initialAmount: 0,
-  dividendYield: 2,
-  incomeGrowth: 2,
-  expenseGrowth: 2,
-};
 
 export interface FinanceStatePayload {
   revenues: FinanceItem[];
@@ -88,23 +75,76 @@ type RemoteStore<T> = {
   subscribe: ReturnType<typeof writable<T>>['subscribe'];
   set: (value: T) => void;
   update: (updater: (value: T) => T) => void;
+  /** Applies a change the backend already made (e.g. an entry it just created), without saving. */
   mutateLocal: (updater: (value: T) => T) => void;
+  /** Loads the saved value; saving is enabled from then on. */
   hydrate: (value: T) => void;
-  markReady: () => void;
+  /** The saved value couldn't be loaded: saving stays disabled, so nothing saved gets overwritten. */
+  markLoadFailed: () => void;
 };
 
-function createRemoteStore<T>(persistFn: (value: T) => Promise<void>, initialValue: T): RemoteStore<T> {
+type RemoteStoreOptions<T> = {
+  /** Says what failed in the error message, e.g. "Your income entries". */
+  label: string;
+  persist: (value: T) => Promise<void>;
+  initialValue: T;
+  /** False while the value is incomplete (e.g. a number field being retyped): it isn't sent yet. */
+  canSave?: (value: T) => boolean;
+};
+
+/** A deep copy. JSON, not structuredClone, which throws on Svelte `$state` proxies. */
+function copyOf<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/**
+ * A store whose every change is saved to the backend. If a save fails, the user is told and the
+ * store goes back to the last value the backend accepted, so the screen never shows unsaved data
+ * as if it were saved.
+ */
+function createRemoteStore<T>({ label, persist: persistFn, initialValue, canSave }: RemoteStoreOptions<T>): RemoteStore<T> {
   const store = writable<T>(initialValue);
   let ready = false;
+  let loadFailed = false;
   let suppressSync = false;
+  // A private copy: `bind:value={$store.field}` edits the store's object in place, so keeping a
+  // reference would let unsaved edits leak into the "last saved" value.
+  let saved = copyOf(initialValue);
+  // Each save gets a number, so a slow early save can't undo the result of a later one.
+  let lastStarted = 0;
+  let lastSaved = 0;
+
+  function showSaved() {
+    suppressSync = true;
+    store.set(copyOf(saved));
+    suppressSync = false;
+  }
 
   async function persist(value: T) {
-    if (!ready || suppressSync) return;
+    if (suppressSync) return;
+    if (!ready) {
+      // Saving now would replace the saved data with what's on screen, which isn't it.
+      if (loadFailed) {
+        showSaved();
+        notify(`${label} couldn't be loaded, so changes can't be saved. Reload the page to try again.`);
+      }
+      return;
+    }
+    if (canSave && !canSave(value)) return;
 
+    const attempt = ++lastStarted;
+    const snapshot = copyOf(value);
     try {
-      await persistFn(value);
+      await persistFn(snapshot);
+      if (attempt > lastSaved) {
+        lastSaved = attempt;
+        saved = snapshot;
+      }
     } catch (error) {
-      console.error('Failed to persist state', error);
+      // A newer change is already on its way: its outcome decides what is shown.
+      if (attempt !== lastStarted) return;
+      showSaved();
+      notify(`${label} couldn't be saved (${errorMessage(error, 'network error')}). The last saved version is shown.`);
     }
   }
 
@@ -123,18 +163,21 @@ function createRemoteStore<T>(persistFn: (value: T) => Promise<void>, initialVal
       void persist(nextValue);
     },
     mutateLocal(updater) {
+      saved = copyOf(updater(saved));
       suppressSync = true;
       store.update(updater);
       suppressSync = false;
     },
     hydrate(value) {
+      saved = copyOf(value);
       suppressSync = true;
       store.set(value);
       suppressSync = false;
       ready = true;
+      loadFailed = false;
     },
-    markReady() {
-      ready = true;
+    markLoadFailed() {
+      if (!ready) loadFailed = true;
     },
   };
 }
@@ -161,10 +204,6 @@ function normalizeFinanceItem(item: BackendFinanceItem): FinanceItem {
   };
 }
 
-function normalizeInvestmentSettings(settings: InvestmentSettings): InvestmentSettings {
-  return { ...defaultInvestmentSettings, ...settings };
-}
-
 function toBackendFinanceItem(item: FinanceItem) {
   return {
     id: item.id,
@@ -177,18 +216,24 @@ function toBackendFinanceItem(item: FinanceItem) {
   };
 }
 
-const revenuesStore = createRemoteStore<FinanceItem[]>(
-  (items) => httpPutFinanceRevenues(items.map(toBackendFinanceItem)),
-  [],
-);
-const costsStore = createRemoteStore<FinanceItem[]>(
-  (items) => httpPutFinanceCosts(items.map(toBackendFinanceItem)),
-  [],
-);
-const investmentSettingsStore = createRemoteStore<InvestmentSettings>(
-  (settings) => httpPutFinanceSettings(settings),
-  defaultInvestmentSettings,
-);
+const revenuesStore = createRemoteStore<FinanceItem[]>({
+  label: 'Your income entries',
+  persist: (items) => httpPutFinanceRevenues(items.map(toBackendFinanceItem)),
+  initialValue: [],
+});
+const costsStore = createRemoteStore<FinanceItem[]>({
+  label: 'Your expense entries',
+  persist: (items) => httpPutFinanceCosts(items.map(toBackendFinanceItem)),
+  initialValue: [],
+});
+const investmentSettingsStore = createRemoteStore<InvestmentSettings>({
+  label: 'Your projection settings',
+  persist: (settings) => httpPutFinanceSettings(settings),
+  initialValue: DEFAULT_INVESTMENT_SETTINGS,
+  // Number inputs hold null while they're being retyped; wait for a complete value.
+  canSave: (settings) =>
+    Object.values(settings).every((v) => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))),
+});
 
 export const revenues = revenuesStore;
 export const costs = costsStore;
@@ -206,21 +251,25 @@ export async function fetchFinanceState(): Promise<void> {
       costsStore.hydrate(state.costs.map(normalizeFinanceItem));
       investmentSettingsStore.hydrate(normalizeInvestmentSettings(state.investmentSettings));
     } catch (error) {
-      console.error('Failed to load finance state', error);
-      revenuesStore.markReady();
-      costsStore.markReady();
-      investmentSettingsStore.markReady();
+      financeStatePromise = null;
+      markFinanceLoadFailed(errorMessage(error, 'network error'));
     }
   })();
 
   await financeStatePromise;
 }
 
+function markFinanceLoadFailed(reason: string): void {
+  revenuesStore.markLoadFailed();
+  costsStore.markLoadFailed();
+  investmentSettingsStore.markLoadFailed();
+  notify(`Your finance data couldn't be loaded (${reason}). Reload the page to try again.`);
+}
+
+/** Loads the saved finance data into the stores. `null` means the server couldn't load it. */
 export function hydrateFinanceState(state: FinanceStatePayload | null | undefined): void {
   if (!state) {
-    revenuesStore.markReady();
-    costsStore.markReady();
-    investmentSettingsStore.markReady();
+    markFinanceLoadFailed('the server could not reach the API');
     return;
   }
 

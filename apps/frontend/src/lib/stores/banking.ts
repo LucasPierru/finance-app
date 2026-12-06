@@ -287,6 +287,8 @@ export async function disconnectBank(itemId: string) {
     await httpDeletePlaidConnection(itemId);
     const state = await httpGetPlaidState();
     bankState.set(state);
+    // The bank's transactions were deleted too: reload the pages' data.
+    await invalidateAll();
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not disconnect account";
     bankError.set(message);

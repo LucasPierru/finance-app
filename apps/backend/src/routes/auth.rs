@@ -17,16 +17,17 @@ use crate::services::auth::{self as auth_service, Session};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
-    // Shared by both code endpoints: 5 attempts per IP every 15 minutes.
+    // Shared by the endpoints that send or check a code: 5 attempts per IP every 15 minutes.
+    // Registering sends a code too, so it's limited the same way (or it could flood an inbox).
     let code_limiter = RateLimiter::new(5, Duration::from_secs(15 * 60));
 
     let code_routes = Router::new()
+        .route("/register", post(register))
         .route("/request-code", post(request_code))
         .route("/verify-code", post(verify_code))
         .route_layer(middleware::from_fn_with_state(code_limiter, rate_limit));
 
     Router::new()
-        .route("/register", post(register))
         .route("/refresh", post(refresh))
         .route("/logout", post(logout))
         .route("/me", get(me))

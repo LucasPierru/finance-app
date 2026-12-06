@@ -1,6 +1,7 @@
 import type { FinanceStatePayload } from "$lib/stores/finance";
 import { httpGetFinanceState, httpGetFinanceCategories } from "$lib/requests/finance";
 import { httpGetPlaidState } from "$lib/requests/plaid";
+import { normalizeInvestmentSettings } from "$lib/utils/investment-settings";
 
 type EntryFrequency = "weekly" | "biweekly" | "monthly" | "yearly";
 
@@ -16,14 +17,6 @@ type FinanceEntry = {
   type?: string;
 };
 
-const defaultInvestmentSettings: FinanceStatePayload["investmentSettings"] = {
-  annualReturn: 7,
-  years: 20,
-  initialAmount: 0,
-  dividendYield: 2,
-  incomeGrowth: 2,
-  expenseGrowth: 2,
-};
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -48,20 +41,6 @@ function normalizeEntry(entry: FinanceEntry): FinanceStatePayload["revenues"][nu
   };
 }
 
-function normalizeSettings(settings: unknown): FinanceStatePayload["investmentSettings"] {
-  if (!isObject(settings)) {
-    return defaultInvestmentSettings;
-  }
-
-  return {
-    annualReturn: Number(settings.annualReturn ?? defaultInvestmentSettings.annualReturn),
-    years: Number(settings.years ?? defaultInvestmentSettings.years),
-    initialAmount: Number(settings.initialAmount ?? defaultInvestmentSettings.initialAmount),
-    dividendYield: Number(settings.dividendYield ?? defaultInvestmentSettings.dividendYield),
-    incomeGrowth: Number(settings.incomeGrowth ?? defaultInvestmentSettings.incomeGrowth),
-    expenseGrowth: Number(settings.expenseGrowth ?? defaultInvestmentSettings.expenseGrowth),
-  };
-}
 
 function pickEntries(payload: unknown): FinanceEntry[] {
   if (Array.isArray(payload)) {
@@ -130,14 +109,15 @@ export async function loadFinancePageData(accessToken: string | null) {
     httpGetFinanceCategories(headers),
   ]);
 
-  const stateRevenues = Array.isArray(stateResponse?.revenues) ? stateResponse.revenues : [];
-  const stateCosts = Array.isArray(stateResponse?.costs) ? stateResponse.costs : [];
-
-  const initialFinanceState: FinanceStatePayload = {
-    revenues: stateRevenues.map(normalizeEntry),
-    costs: stateCosts.map(normalizeEntry),
-    investmentSettings: normalizeSettings(stateResponse?.investmentSettings),
-  };
+  // null when the request failed: the page must not treat that as "no data", or the first edit
+  // would save empty lists over the user's real ones.
+  const initialFinanceState: FinanceStatePayload | null = stateResponse
+    ? {
+        revenues: (Array.isArray(stateResponse.revenues) ? stateResponse.revenues : []).map(normalizeEntry),
+        costs: (Array.isArray(stateResponse.costs) ? stateResponse.costs : []).map(normalizeEntry),
+        investmentSettings: normalizeInvestmentSettings(stateResponse.investmentSettings),
+      }
+    : null;
 
   return {
     initialFinanceState,

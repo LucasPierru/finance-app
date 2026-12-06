@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { addRevenue, addCost, toMonthly, type FinanceItem } from "$lib/stores/finance.js";
   import { api } from "$lib/requests/api";
+  import { errorMessage, notify } from "$lib/stores/notifications";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
@@ -39,7 +40,7 @@
       const filtered = data.filter((c) => c.type === variant);
       if (filtered.length > 0) categoryId = filtered[0].id;
     } catch (e) {
-      console.error("Failed to load categories", e);
+      notify(`Categories couldn't be loaded (${errorMessage(e, "network error")}). Reload the page to try again.`);
     }
   });
 

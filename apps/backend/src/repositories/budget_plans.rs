@@ -94,22 +94,34 @@ pub async fn list(db: &PgPool, user_id: &str) -> AppResult<Vec<BudgetPlan>> {
         .collect())
 }
 
-/// Looks up the category and sub-category names an item refers to, checking they match its flow.
+/// Looks up the category and sub-category names an item refers to, checking the user can see them
+/// (a default or their own) and that they match the item's flow.
 async fn resolve_names(
     conn: &mut PgConnection,
+    user_id: &str,
     item: &NewPlanItem,
 ) -> AppResult<(Option<String>, Option<String>)> {
     if let Some(sub_id) = &item.sub_category_id {
-        let row: Option<(String, String, String)> = sqlx::query_as(
-            "SELECT sc.name, c.name, c.type
+        let row: Option<(String, String, String, String)> = sqlx::query_as(
+            "SELECT sc.name, c.id, c.name, c.type
              FROM subcategories sc JOIN categories c ON c.id = sc.category_id
-             WHERE sc.id = $1",
+             WHERE sc.id = $1 AND (c.user_id IS NULL OR c.user_id = $2)",
         )
         .bind(sub_id)
+        .bind(user_id)
         .fetch_optional(&mut *conn)
         .await?;
-        let (sub_name, category_name, category_type) =
+        let (sub_name, category_id, category_name, category_type) =
             row.ok_or_else(|| AppError::bad_request("Subcategory not found"))?;
+        if item
+            .category_id
+            .as_ref()
+            .is_some_and(|id| *id != category_id)
+        {
+            return Err(AppError::bad_request(
+                "The sub-category doesn't belong to that category",
+            ));
+        }
         if category_type != item.flow.as_str() {
             return Err(AppError::bad_request(format!(
                 "Subcategory does not match item flow ({})",
@@ -120,12 +132,15 @@ async fn resolve_names(
     }
 
     if let Some(category_id) = &item.category_id {
-        let name: Option<String> =
-            sqlx::query_scalar("SELECT name FROM categories WHERE id = $1 AND type = $2")
-                .bind(category_id)
-                .bind(item.flow.as_str())
-                .fetch_optional(&mut *conn)
-                .await?;
+        let name: Option<String> = sqlx::query_scalar(
+            "SELECT name FROM categories
+                 WHERE id = $1 AND type = $2 AND (user_id IS NULL OR user_id = $3)",
+        )
+        .bind(category_id)
+        .bind(item.flow.as_str())
+        .bind(user_id)
+        .fetch_optional(&mut *conn)
+        .await?;
         let name = name.ok_or_else(|| {
             AppError::bad_request(format!(
                 "Category not found or does not match flow ({})",
@@ -140,12 +155,13 @@ async fn resolve_names(
 
 async fn insert_items(
     conn: &mut PgConnection,
+    user_id: &str,
     plan_id: &str,
     items: &[NewPlanItem],
 ) -> AppResult<Vec<BudgetPlanItem>> {
     let mut saved = Vec::with_capacity(items.len());
     for item in items {
-        let (category_name, sub_category_name) = resolve_names(conn, item).await?;
+        let (category_name, sub_category_name) = resolve_names(conn, user_id, item).await?;
         let id = uuid::Uuid::new_v4().to_string();
         sqlx::query(
             "INSERT INTO budget_plan_items
@@ -193,7 +209,7 @@ pub async fn create(
         .bind(name)
         .execute(&mut *tx)
         .await?;
-    let items = insert_items(&mut tx, &id, items).await?;
+    let items = insert_items(&mut tx, user_id, &id, items).await?;
     tx.commit().await?;
     Ok(BudgetPlan {
         id,
@@ -226,7 +242,7 @@ pub async fn update(
         .bind(plan_id)
         .execute(&mut *tx)
         .await?;
-    let items = insert_items(&mut tx, plan_id, items).await?;
+    let items = insert_items(&mut tx, user_id, plan_id, items).await?;
     tx.commit().await?;
     Ok(BudgetPlan {
         id: plan.id,

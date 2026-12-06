@@ -39,7 +39,11 @@ export type FinanceItem = { id: string, name: string, categoryId: string, catego
 
 export type FinanceEntry = { type: FinanceEntryType, id: string, name: string, categoryId: string, categoryName: string, amount: number, rawAmount: string, frequency: FinanceFrequency, };
 
-export type InvestmentSettings = { annualReturn: number, years: number, initialAmount: number, dividendYield: number, incomeGrowth: number, expenseGrowth: number, };
+export type InvestmentSettings = { annualReturn: number, years: number, initialAmount: number, dividendYield: number, incomeGrowth: number, expenseGrowth: number, 
+/**
+ * Financial-independence target in today's dollars; 0 means none.
+ */
+fiTarget: number, pessimisticReturn: number, optimisticReturn: number, showPessimistic: boolean, showOptimistic: boolean, inflationRate: number, showRealValues: boolean, };
 
 export type FinanceState = { revenues: Array<FinanceEntry>, costs: Array<FinanceEntry>, categories: Array<FinanceCategory>, investmentSettings: InvestmentSettings, };
 
@@ -51,7 +55,7 @@ export type CreateEntryBody = { type?: FinanceEntryType, id?: string, name?: str
 
 export type ReplaceEntriesBody = Array<FinanceEntryItem>;
 
-export type UpdateSettingsBody = { annualReturn?: number, years?: number, initialAmount?: number, dividendYield?: number, incomeGrowth?: number, expenseGrowth?: number, };
+export type UpdateSettingsBody = { annualReturn?: number, years?: number, initialAmount?: number, dividendYield?: number, incomeGrowth?: number, expenseGrowth?: number, fiTarget?: number, pessimisticReturn?: number, optimisticReturn?: number, showPessimistic?: boolean, showOptimistic?: boolean, inflationRate?: number, showRealValues?: boolean, };
 
 export type BankAccount = { accountId: string, name: string, officialName: string | null, mask: string | null, type: string, subtype: string | null, currentBalance: number | null, availableBalance: number | null, isoCurrencyCode: string | null, };
 

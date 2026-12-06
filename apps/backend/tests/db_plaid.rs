@@ -165,7 +165,7 @@ async fn connects_syncs_and_disconnects_a_bank() {
     assert!(stored.starts_with("enc:v2:"));
 
     // ── The user re-categorizes t1; a later sync must keep that choice ──
-    let shopping = categories::find_by_name(&db, "Shopping", FinanceEntryType::Expense)
+    let shopping = categories::find_by_name(&db, &user.id, "Shopping", FinanceEntryType::Expense)
         .await
         .unwrap()
         .unwrap();
@@ -256,4 +256,97 @@ async fn connects_syncs_and_disconnects_a_bank() {
         .execute(&db)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn auto_categorizing_never_uses_another_users_categories() {
+    let Some(db) = test_db().await else {
+        eprintln!("TEST_DATABASE_URL not set: skipping database test");
+        return;
+    };
+
+    let run = uuid::Uuid::new_v4().simple().to_string();
+    let id = |name: &str| format!("{name}-{run}");
+    let user = users::find_or_create_by_email(&db, &format!("plaid-own-{run}@example.com"))
+        .await
+        .unwrap();
+    let other = users::find_or_create_by_email(&db, &format!("plaid-other-{run}@example.com"))
+        .await
+        .unwrap();
+    let private_category = |owner: &str, kind: &str, name: &str, keyword: &str| {
+        sqlx::query(
+            "INSERT INTO categories (id, user_id, type, name, keywords) VALUES ($1, $2, $3, $4, ARRAY[$5])",
+        )
+        .bind(id(name))
+        .bind(owner.to_string())
+        .bind(kind.to_string())
+        .bind(name.to_string())
+        .bind(keyword.to_string())
+    };
+    // Matches only through the other user's category: must stay uncategorized.
+    private_category(&other.id, "expense", "Grooming", "zebra grooming")
+        .execute(&db)
+        .await
+        .unwrap();
+    // Matches both the default "Salary" (keyword "payroll") and the user's own category, which
+    // wins; the other user's identical category must be ignored.
+    private_category(&user.id, "income", "Day Job", "payroll")
+        .execute(&db)
+        .await
+        .unwrap();
+    private_category(&other.id, "income", "Aaa Other Job", "payroll")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let accounts = vec![account(&id("acc"))];
+    let transactions = vec![
+        tx(
+            &id("groom"),
+            &id("acc"),
+            "Zebra Grooming Co",
+            40.0,
+            FinanceEntryType::Expense,
+            None,
+        ),
+        tx(
+            &id("pay"),
+            &id("acc"),
+            "ACME PAYROLL",
+            2000.0,
+            FinanceEntryType::Income,
+            None,
+        ),
+    ];
+    repo::save_snapshot(
+        &db,
+        &user.id,
+        &ItemSnapshot {
+            item_id: &id("item"),
+            encrypted_access_token: encrypt_plaid_token("access-sandbox-xyz", "secret").unwrap(),
+            institution_name: Some("Test Bank"),
+            cursor: None,
+            accounts: &accounts,
+            transactions: &transactions,
+            removed_transaction_ids: &[],
+            prune_missing_transactions: true,
+        },
+    )
+    .await
+    .unwrap();
+
+    let state = repo::connection_state(&db, &user.id).await.unwrap();
+    let groom = find(&state.recent_transactions, &id("groom")).unwrap();
+    assert_eq!(groom.category_id, None, "another user's category was used");
+    let pay = find(&state.recent_transactions, &id("pay")).unwrap();
+    assert_eq!(pay.category_name.as_deref(), Some("Day Job"));
+
+    repo::disconnect(&db, &user.id, None).await.unwrap();
+    for owner in [&user.id, &other.id] {
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(owner)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
 }

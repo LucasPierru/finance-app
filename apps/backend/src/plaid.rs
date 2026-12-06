@@ -1,4 +1,4 @@
-//! A small client for the four Plaid endpoints this app uses.
+//! A small client for the Plaid endpoints this app uses.
 //!
 //! Plaid has no official Rust SDK, so this calls its REST API directly:
 //! <https://plaid.com/docs/api/>. Only the fields the app reads are declared; serde ignores the rest.
@@ -13,6 +13,10 @@ use serde_json::json;
 use crate::config::PlaidConfig;
 
 const SYNC_PAGE_SIZE: u32 = 100;
+
+/// Days of transaction history requested when a bank is connected: Plaid's maximum (24 months).
+/// Without it Plaid returns 90 days. It only applies to connections made after it was set.
+const HISTORY_DAYS: u32 = 730;
 
 /// Country codes accepted by Plaid Link.
 const COUNTRY_CODES: &[&str] = &[
@@ -203,6 +207,7 @@ impl PlaidClient {
             "language": "en",
             "country_codes": [country_code],
             "products": ["transactions"],
+            "transactions": { "days_requested": HISTORY_DAYS },
         });
         let response: Response = self.post("/link/token/create", &body).await?;
         Ok(response.link_token)
@@ -233,6 +238,14 @@ impl PlaidClient {
             body["cursor"] = json!(cursor);
         }
         self.post("/transactions/sync", &body).await
+    }
+
+    /// Revokes the access token: Plaid stops syncing (and billing) this bank connection.
+    pub async fn remove_item(&self, access_token: &str) -> Result<(), PlaidError> {
+        let _: serde_json::Value = self
+            .post("/item/remove", &json!({ "access_token": access_token }))
+            .await?;
+        Ok(())
     }
 
     pub async fn account_balances(

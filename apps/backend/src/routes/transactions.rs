@@ -112,22 +112,22 @@ async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-// Categories are shared by all users, but listing them still requires being signed in.
+/// The shared default categories plus the ones this user created.
 async fn list_categories(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    user: CurrentUser,
 ) -> AppResult<impl IntoResponse> {
-    Ok(Json(finance::list_categories(&state).await?))
+    Ok(Json(finance::list_categories(&state, user.id()).await?))
 }
 
 async fn add_category(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    user: CurrentUser,
     JsonBody(body): JsonBody<CreateCategoryBody>,
 ) -> AppResult<impl IntoResponse> {
     Ok((
         StatusCode::CREATED,
-        Json(finance::add_category(&state, body).await?),
+        Json(finance::add_category(&state, user.id(), body).await?),
     ))
 }
 

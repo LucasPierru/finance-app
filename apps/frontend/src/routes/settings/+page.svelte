@@ -4,6 +4,9 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { costs, investmentSettings, revenues } from "$lib/stores/finance.js";
+  import { BASE_PROJECTION_FIELDS, DEFAULT_INVESTMENT_SETTINGS } from "$lib/utils/investment-settings";
+  import { errorMessage } from "$lib/stores/notifications";
+  import DeleteModal from "$lib/components/DeleteModal.svelte";
   import {
     bankError,
     bankLoading,
@@ -23,29 +26,69 @@
   import { formatDate } from "$lib/utils/date";
   import { formatCurrency } from "$lib/utils/format";
 
-  const defaultSettings = {
-    annualReturn: 7,
-    years: 20,
-    initialAmount: 0,
-    dividendYield: 2,
-    incomeGrowth: 2,
-    expenseGrowth: 2,
-  };
-
   function updateSettings() {
     investmentSettings.update((s) => ({ ...s }));
   }
 
+  // Only the fields on this card; the projection page's scenarios and FI target are kept.
   function resetProjectionSettings() {
-    investmentSettings.set(defaultSettings);
+    investmentSettings.update((s) => {
+      const next = { ...s };
+      for (const key of BASE_PROJECTION_FIELDS) next[key] = DEFAULT_INVESTMENT_SETTINGS[key];
+      return next;
+    });
   }
 
-  function clearIncomeEntries() {
-    revenues.set([]);
+  // Both data actions delete saved data, so each asks for confirmation first.
+  type PendingAction = { title: string; description: string; confirmLabel: string; run: () => Promise<void> | void };
+  let pendingAction = $state<PendingAction | null>(null);
+  let confirmOpen = $state(false);
+  let confirmBusy = $state(false);
+
+  function askToConfirm(action: PendingAction) {
+    pendingAction = action;
+    confirmOpen = true;
   }
 
-  function clearExpenseEntries() {
-    costs.set([]);
+  async function runPendingAction() {
+    if (!pendingAction) return;
+    confirmBusy = true;
+    try {
+      await pendingAction.run();
+    } finally {
+      confirmBusy = false;
+    }
+  }
+
+  function askClearIncome() {
+    askToConfirm({
+      title: "Delete all recurring income?",
+      description:
+        "This permanently deletes every recurring income entry you added by hand. Bank transactions aren't affected. This can't be undone.",
+      confirmLabel: "Delete income",
+      run: () => revenues.set([]),
+    });
+  }
+
+  function askClearExpenses() {
+    askToConfirm({
+      title: "Delete all recurring expenses?",
+      description:
+        "This permanently deletes every recurring expense entry you added by hand. Bank transactions aren't affected. This can't be undone.",
+      confirmLabel: "Delete expenses",
+      run: () => costs.set([]),
+    });
+  }
+
+  function askDisconnect(itemId: string, institutionName: string | null) {
+    const bank = institutionName ?? "this bank";
+    askToConfirm({
+      title: `Disconnect ${bank}?`,
+      description: `Syncing stops, and ${bank}'s accounts and imported transactions are deleted from WealthFlow, including any categories you set on them. You can connect it again later, but your edits won't come back.`,
+      confirmLabel: "Disconnect",
+      // A failure is shown in the bank card's error message.
+      run: () => disconnectBank(itemId).catch(() => {}),
+    });
   }
 
   const themeOptions: Array<{ value: ThemeName; label: string; description: string }> = [
@@ -112,8 +155,12 @@
               ? ((metadata as { institution?: { name?: string } }).institution?.name ?? null)
               : null;
 
-          await exchangePublicToken(publicToken, institutionName);
-          await syncBankData();
+          try {
+            await exchangePublicToken(publicToken, institutionName);
+            await syncBankData();
+          } catch {
+            // Both already put their error in bankError, which this page shows.
+          }
         },
         onExit: (err) => {
           if (err && typeof err === "object") {
@@ -129,7 +176,7 @@
 
       handler.open();
     } catch (error) {
-      console.error("Plaid connect failed", error);
+      bankError.set(errorMessage(error, "Couldn't open the bank connection window"));
     }
   }
 
@@ -179,8 +226,7 @@
   <Card class="mb-5">
     <CardHeader>
       <CardTitle>Projection Preferences</CardTitle>
-      <CardDescription>These values are stored locally and used across dashboard and projection charts.</CardDescription
-      >
+      <CardDescription>Saved to your account and used by the dashboard and projection charts.</CardDescription>
     </CardHeader>
     <CardContent>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -253,12 +299,14 @@
   <Card>
     <CardHeader>
       <CardTitle>Data Actions</CardTitle>
-      <CardDescription>Use these controls to clear local demo data quickly.</CardDescription>
+      <CardDescription>
+        Permanently delete the recurring entries you added by hand. Bank transactions aren't affected.
+      </CardDescription>
     </CardHeader>
     <CardContent>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" onclick={clearIncomeEntries}>Clear All Income</Button>
-        <Button variant="outline" onclick={clearExpenseEntries}>Clear All Expenses</Button>
+        <Button variant="outline" onclick={askClearIncome}>Clear All Income</Button>
+        <Button variant="outline" onclick={askClearExpenses}>Clear All Expenses</Button>
       </div>
     </CardContent>
   </Card>
@@ -320,7 +368,7 @@
                 <p class="text-xs text-slate-500">Last sync: {formatDate(connection.lastSyncAt)}</p>
               </div>
               <div class="flex gap-2">
-                <Button size="sm" onclick={syncBankData} disabled={$bankLoading}>
+                <Button size="sm" onclick={() => syncBankData().catch(() => {})} disabled={$bankLoading}>
                   {#if $bankLoading}
                     <LoaderCircle class="animate-spin" />
                     Syncing...
@@ -331,7 +379,7 @@
                 <Button
                   size="sm"
                   variant="outline"
-                  onclick={() => disconnectBank(connection.itemId)}
+                  onclick={() => askDisconnect(connection.itemId, connection.institutionName)}
                   disabled={$bankLoading}>Disconnect</Button
                 >
               </div>
@@ -380,3 +428,13 @@
     </CardContent>
   </Card>
 </div>
+
+<DeleteModal
+  bind:open={confirmOpen}
+  title={pendingAction?.title}
+  description={pendingAction?.description}
+  confirmLabel={pendingAction?.confirmLabel}
+  loadingLabel="Working…"
+  loading={confirmBusy}
+  onconfirm={runPendingAction}
+/>

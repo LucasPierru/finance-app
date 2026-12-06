@@ -243,6 +243,14 @@ pub struct InvestmentSettings {
     pub dividend_yield: f64,
     pub income_growth: f64,
     pub expense_growth: f64,
+    /// Financial-independence target in today's dollars; 0 means none.
+    pub fi_target: f64,
+    pub pessimistic_return: f64,
+    pub optimistic_return: f64,
+    pub show_pessimistic: bool,
+    pub show_optimistic: bool,
+    pub inflation_rate: f64,
+    pub show_real_values: bool,
 }
 
 impl Default for InvestmentSettings {
@@ -254,6 +262,13 @@ impl Default for InvestmentSettings {
             dividend_yield: 2.0,
             income_growth: 2.0,
             expense_growth: 2.0,
+            fi_target: 0.0,
+            pessimistic_return: 4.0,
+            optimistic_return: 10.0,
+            show_pessimistic: true,
+            show_optimistic: true,
+            inflation_rate: 3.0,
+            show_real_values: false,
         }
     }
 }
@@ -322,7 +337,8 @@ pub struct CreateEntryBody {
 #[derive(Debug, Default, Deserialize, TS)]
 pub struct ReplaceEntriesBody(pub Vec<FinanceEntryItem>);
 
-/// Same fields as `InvestmentSettings`, all optional on the wire (all are still required).
+/// Same fields as `InvestmentSettings`, all optional on the wire. The first six are required; the
+/// projection-page fields keep their saved value when left out.
 #[derive(Debug, Default, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateSettingsBody {
@@ -344,6 +360,27 @@ pub struct UpdateSettingsBody {
     #[ts(optional)]
     #[serde(default, deserialize_with = "number_or_string")]
     pub expense_growth: Option<f64>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub fi_target: Option<f64>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub pessimistic_return: Option<f64>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub optimistic_return: Option<f64>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub show_pessimistic: Option<bool>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub show_optimistic: Option<bool>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub inflation_rate: Option<f64>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub show_real_values: Option<bool>,
 }
 
 // ── Banking ───────────────────────────────────────────────────────────────────

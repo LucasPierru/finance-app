@@ -373,7 +373,9 @@ async fn upsert_transactions(
 }
 
 /// Gives a category to synced transactions that have none, never touching ones that already do:
-/// first from Plaid's own category, then by matching category keywords against the name.
+/// first from Plaid's own category (mapped to a default category), then by matching keywords
+/// against the name, from the user's own categories first, then the defaults. Another user's
+/// categories are never used.
 async fn auto_categorize(db: &PgPool, user_id: &str) -> AppResult<()> {
     const NOT_A_TRANSFER: &str = "COALESCE(t.personal_finance_category_detailed, '') != 'TRANSFER_OUT_CREDIT_CARD_PAYMENT'
        AND NOT (t.personal_finance_category = 'TRANSFER_IN'
@@ -388,6 +390,7 @@ async fn auto_categorize(db: &PgPool, user_id: &str) -> AppResult<()> {
            AND t.category_id IS NULL
            AND t.personal_finance_category IS NOT NULL
            AND {NOT_A_TRANSFER}
+           AND c.user_id IS NULL
            AND c.type = t.flow
            AND c.name = CASE t.personal_finance_category
              WHEN 'FOOD_AND_DRINK'       THEN 'Food'
@@ -420,12 +423,13 @@ async fn auto_categorize(db: &PgPool, user_id: &str) -> AppResult<()> {
          SET category_id = (
            SELECT c.id FROM categories c
            WHERE c.type = t.flow
+             AND (c.user_id IS NULL OR c.user_id = t.user_id)
              AND EXISTS (
                SELECT 1 FROM unnest(c.keywords) AS kw
                WHERE LOWER(t.name) LIKE '%' || LOWER(kw) || '%'
                   OR LOWER(COALESCE(t.merchant_name, '')) LIKE '%' || LOWER(kw) || '%'
              )
-           ORDER BY c.name
+           ORDER BY c.user_id NULLS LAST, c.name
            LIMIT 1
          )
          WHERE t.user_id = $1

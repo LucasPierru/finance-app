@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: finance_app_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Enables the database tests (tests/api.rs, tests/db_plaid.rs).
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/finance_app_test
+      PGPASSWORD: postgres
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/backend
+      - name: Load the schema and default categories
+        run: |
+          psql -h localhost -U postgres -d finance_app_test -v ON_ERROR_STOP=1 -q -f sql/schema.sql
+          psql -h localhost -U postgres -d finance_app_test -v ON_ERROR_STOP=1 -q -f sql/seed-categories.sql
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      # Includes typescript_bindings_are_up_to_date: fails if `npm run gen:types` wasn't run.
+      - run: cargo test
+
+  frontend:
+    name: Frontend (type check, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
