@@ -10,9 +10,9 @@
   function makeCacheKey(f: {
     month: string; page: number; flow: string; search: string;
     minAmount: string; maxAmount: string; categoryId: string; subCategoryId: string;
-    sortBy: string; sortDir: string;
+    counted: string; sortBy: string; sortDir: string;
   }): string {
-    return `${f.month}|${f.page}|${f.flow}|${f.search}|${f.minAmount}|${f.maxAmount}|${f.categoryId}|${f.subCategoryId}|${f.sortBy}|${f.sortDir}`;
+    return `${f.month}|${f.page}|${f.flow}|${f.search}|${f.minAmount}|${f.maxAmount}|${f.categoryId}|${f.subCategoryId}|${f.counted}|${f.sortBy}|${f.sortDir}`;
   }
 
   export function clearTransactionCache() {
@@ -58,7 +58,7 @@
   );
 
   const filters = $derived(
-    page.data.filters ?? { month: "", page: 1, flow: "", search: "", minAmount: "", maxAmount: "", categoryId: "", subCategoryId: "", sortBy: "", sortDir: "" },
+    page.data.filters ?? { month: "", page: 1, flow: "", search: "", minAmount: "", maxAmount: "", categoryId: "", subCategoryId: "", counted: "", sortBy: "", sortDir: "" },
   );
   let pagedTransactions = $state<PagedTransactionsResult | null>(page.data.pagedTransactions ?? null);
   let txSummary = $state<TransactionSummary | null>(page.data.txSummary ?? null);
@@ -104,6 +104,7 @@
         maxAmount: params.get("maxAmount") || "",
         categoryId: params.get("categoryId") || "",
         subCategoryId: params.get("subCategoryId") || "",
+        counted: params.get("counted") || "",
         sortBy: params.get("sortBy") || "",
         sortDir: params.get("sortDir") || "",
       });
@@ -237,7 +238,7 @@
     serverPage={pagedTransactions?.page ?? 1}
     serverTotalPages={pagedTransactions?.totalPages ?? 1}
     serverTotal={pagedTransactions?.total ?? 0}
-    filters={{ flow: filters.flow, search: searchInput, minAmount: filters.minAmount, maxAmount: filters.maxAmount, categoryId: filters.categoryId, subCategoryId: filters.subCategoryId, sortBy: filters.sortBy, sortDir: filters.sortDir }}
+    filters={{ flow: filters.flow, search: searchInput, minAmount: filters.minAmount, maxAmount: filters.maxAmount, categoryId: filters.categoryId, subCategoryId: filters.subCategoryId, counted: filters.counted ?? "", sortBy: filters.sortBy, sortDir: filters.sortDir }}
     onRefresh={syncBankData}
     onModeChange={(next) => {
       viewMode = next;

@@ -61,6 +61,8 @@
     maxAmount: string;
     categoryId: string;
     subCategoryId: string;
+    /** "true": only transactions counted in the totals; "false": only the ones left out. */
+    counted: string;
     sortBy: string;
     sortDir: string;
   }
@@ -77,7 +79,7 @@
     serverPage = 1,
     serverTotalPages = 1,
     serverTotal = 0,
-    filters = { flow: "", search: "", minAmount: "", maxAmount: "", categoryId: "", subCategoryId: "", sortBy: "", sortDir: "" },
+    filters = { flow: "", search: "", minAmount: "", maxAmount: "", categoryId: "", subCategoryId: "", counted: "", sortBy: "", sortDir: "" },
     onRefresh,
     onModeChange,
     onPageChange,
@@ -148,7 +150,7 @@
   }
 
   const activeFilterCount = $derived(
-    [filters.flow, filters.search, filters.minAmount, filters.maxAmount, filters.categoryId, filters.subCategoryId].filter(Boolean).length,
+    [filters.flow, filters.search, filters.minAmount, filters.maxAmount, filters.categoryId, filters.subCategoryId, filters.counted].filter(Boolean).length,
   );
   const hasActiveFilters = $derived(activeFilterCount > 0);
 
@@ -160,6 +162,12 @@
   let draftMaxAmount = $state("");
   let draftCategoryId = $state("");
   let draftSubCategoryId = $state("");
+  let draftCounted = $state("");
+  const countedLabels: Record<string, string> = {
+    "": "All transactions",
+    true: "Counted in totals",
+    false: "Left out of totals",
+  };
 
   const draftSubCategoryOptions = $derived(categories.find((c) => c.id === draftCategoryId)?.subCategories ?? []);
 
@@ -170,6 +178,7 @@
     draftMaxAmount = filters.maxAmount;
     draftCategoryId = filters.categoryId;
     draftSubCategoryId = filters.subCategoryId;
+    draftCounted = filters.counted;
     filterModalOpen = true;
   }
 
@@ -181,12 +190,13 @@
       maxAmount: draftMaxAmount,
       categoryId: draftCategoryId,
       subCategoryId: draftSubCategoryId,
+      counted: draftCounted,
     });
     filterModalOpen = false;
   }
 
   function clearAndCloseFilters() {
-    onFilterChange?.({ search: "", flow: "", minAmount: "", maxAmount: "", categoryId: "", subCategoryId: "" });
+    onFilterChange?.({ search: "", flow: "", minAmount: "", maxAmount: "", categoryId: "", subCategoryId: "", counted: "" });
     filterModalOpen = false;
   }
 
@@ -799,6 +809,24 @@
         </div>
       </div>
     {/if}
+    <div class="flex flex-col gap-1.5">
+      <Label class="text-sm text-slate-400">Income & expense totals</Label>
+      <div class="h-9">
+        <Select type="single" bind:value={draftCounted}>
+          <SelectTrigger class="w-full h-full">
+            {countedLabels[draftCounted] ?? countedLabels[""]}
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="" label={countedLabels[""]} />
+            <SelectItem value="true" label={countedLabels.true} />
+            <SelectItem value="false" label={countedLabels.false} />
+          </SelectContent>
+        </Select>
+      </div>
+      <p class="text-xs text-slate-500">
+        Left out: card payments, loan account entries, moves between your accounts, and anything marked internal.
+      </p>
+    </div>
     <div class="grid grid-cols-2 gap-3">
       <div class="flex flex-col gap-1.5">
         <Label class="text-sm text-slate-400">Min amount ($)</Label>

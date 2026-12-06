@@ -34,6 +34,11 @@ pub fn parse_filters(query: &HashMap<String, String>) -> TransactionFilters {
         max_amount: amount("maxAmount"),
         category_id: get("categoryId").map(str::to_string),
         sub_category_id: get("subCategoryId").map(str::to_string),
+        counted: match get("counted") {
+            Some("true") => Some(true),
+            Some("false") => Some(false),
+            _ => None,
+        },
         sort_by: match get("sortBy") {
             Some("date") => Some(SortBy::Date),
             Some("name") => Some(SortBy::Name),

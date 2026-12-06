@@ -114,34 +114,6 @@ function normalizeMerchantKey(transaction: BankTransaction): string {
     .replace(/\s+/g, " ");
 }
 
-/**
- * Detects credit card payments and internal account moves that cause double-counting
- * and should be excluded from income/expense totals.
- * ACH payments to external parties (rent, mortgage) are TRANSFER_OUT but are genuine
- * expenses — only TRANSFER_OUT_CREDIT_CARD_PAYMENT is excluded.
- */
-export function isTransferTransaction(
-  transaction: Pick<BankTransaction, 'category' | 'name' | 'personalFinanceCategory' | 'personalFinanceCategoryDetailed'>,
-): boolean {
-  // Credit card payment (debit from checking = credit on card — counts in both accounts)
-  if (transaction.personalFinanceCategoryDetailed === 'TRANSFER_OUT_CREDIT_CARD_PAYMENT') return true;
-  // Internal account moves showing as income in the destination account
-  if (
-    transaction.personalFinanceCategory === 'TRANSFER_IN' &&
-    (transaction.personalFinanceCategoryDetailed === 'TRANSFER_IN_ACCOUNT_TRANSFER' ||
-      transaction.personalFinanceCategoryDetailed === 'TRANSFER_IN_SAVINGS')
-  ) return true;
-  // Legacy Plaid category array fallback
-  if (
-    transaction.category.length >= 2 &&
-    transaction.category[0]?.toLowerCase() === 'transfer' &&
-    transaction.category[1]?.toLowerCase() === 'credit card'
-  ) return true;
-  // Name-based fallback
-  const n = transaction.name.toLowerCase();
-  return n.includes('credit card payment') || n.includes('autopay');
-}
-
 function resolveCategoryFromDb(
   transaction: BankTransaction,
   categories: FinanceCategory[],
@@ -249,7 +221,8 @@ export function categorizeBankTransaction(
     resolvedCategoryId,
     flow,
     merchantKey: normalizeMerchantKey(transaction),
-    isTransfer: isTransferTransaction(transaction),
+    // Decided by the backend: card payments, loan account entries, moves between own accounts.
+    isTransfer: transaction.isTransfer,
   };
 }
 

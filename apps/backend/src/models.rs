@@ -428,6 +428,9 @@ pub struct BankTransaction {
     pub sub_category_name: Option<String>,
     /// When true, excluded from home-page summary totals
     pub is_internal: bool,
+    /// Set by the server: the transaction moves money between the user's own accounts (a card
+    /// payment, a loan account entry, ...) and is left out of income and expense totals.
+    pub is_transfer: bool,
 }
 
 #[derive(Debug, Default, Deserialize, TS)]
@@ -533,6 +536,10 @@ pub struct TransactionFilters {
     pub category_id: Option<String>,
     #[ts(optional)]
     pub sub_category_id: Option<String>,
+    /// `true`: only transactions counted in income and expense totals; `false`: only the ones
+    /// left out (transfers and transactions marked internal).
+    #[ts(optional)]
+    pub counted: Option<bool>,
     #[ts(optional)]
     pub sort_by: Option<SortBy>,
     #[ts(optional)]

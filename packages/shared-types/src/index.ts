@@ -91,7 +91,12 @@ subCategoryId: string | null, subCategoryName: string | null,
 /**
  * When true, excluded from home-page summary totals
  */
-isInternal: boolean, };
+isInternal: boolean, 
+/**
+ * Set by the server: the transaction moves money between the user's own accounts (a card
+ * payment, a loan account entry, ...) and is left out of income and expense totals.
+ */
+isTransfer: boolean, };
 
 export type CreateManualTransactionBody = { name?: string, date?: string, amount?: number, flow?: FinanceEntryType, categoryId?: string | null, subCategoryId?: string | null, };
 
@@ -131,7 +136,12 @@ export type LinkTokenResponse = { linkToken: string, };
 
 export type ExchangePublicTokenBody = { publicToken?: string, institutionName?: string, };
 
-export type TransactionFilters = { month?: string, flow?: FinanceEntryType, search?: string, minAmount?: number, maxAmount?: number, categoryId?: string, subCategoryId?: string, sortBy?: SortBy, sortDir?: SortDir, };
+export type TransactionFilters = { month?: string, flow?: FinanceEntryType, search?: string, minAmount?: number, maxAmount?: number, categoryId?: string, subCategoryId?: string, 
+/**
+ * `true`: only transactions counted in income and expense totals; `false`: only the ones
+ * left out (transfers and transactions marked internal).
+ */
+counted?: boolean, sortBy?: SortBy, sortDir?: SortDir, };
 
 export type CategoryTotal = { category: string, totalAmount: number, };
 

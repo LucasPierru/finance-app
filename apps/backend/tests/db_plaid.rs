@@ -9,7 +9,7 @@
 #![allow(clippy::unwrap_used)]
 
 use finance_backend::crypto::encrypt_plaid_token;
-use finance_backend::models::{BankAccount, BankTransaction, FinanceEntryType};
+use finance_backend::models::{BankAccount, BankTransaction, FinanceEntryType, TransactionFilters};
 use finance_backend::repositories::plaid::{self as repo, ItemSnapshot};
 use finance_backend::repositories::transactions::{self, TransactionOverride};
 use finance_backend::repositories::{categories, users};
@@ -60,6 +60,7 @@ fn tx(
         sub_category_id: None,
         sub_category_name: None,
         is_internal: false,
+        is_transfer: false,
     }
 }
 
@@ -349,4 +350,203 @@ async fn auto_categorizing_never_uses_another_users_categories() {
             .await
             .unwrap();
     }
+}
+
+#[tokio::test]
+async fn card_and_loan_payments_are_not_counted_twice() {
+    let Some(db) = test_db().await else {
+        eprintln!("TEST_DATABASE_URL not set: skipping database test");
+        return;
+    };
+
+    let run = uuid::Uuid::new_v4().simple().to_string();
+    let id = |name: &str| format!("{name}-{run}");
+    let user = users::find_or_create_by_email(&db, &format!("transfers-{run}@example.com"))
+        .await
+        .unwrap();
+    let typed = |name: &str, kind: &str, subtype: &str| BankAccount {
+        kind: kind.into(),
+        subtype: Some(subtype.into()),
+        ..account(&id(name))
+    };
+    let accounts = vec![
+        account(&id("checking")),
+        typed("card", "credit", "credit card"),
+        typed("loan", "loan", "student"),
+    ];
+    let card_payment = Some(("LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"));
+    let loan_payment = Some(("LOAN_PAYMENTS", "LOAN_PAYMENTS_OTHER_PAYMENT"));
+    let (income, expense) = (FinanceEntryType::Income, FinanceEntryType::Expense);
+    let (checking, card, loan) = (id("checking"), id("card"), id("loan"));
+    let transactions = vec![
+        // Spending on the card: counted.
+        tx(
+            &id("purchase"),
+            &card,
+            "Grocery store",
+            100.0,
+            expense,
+            Some(("FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES")),
+        ),
+        // Paying it from checking, and the payment arriving on the card: neither is counted.
+        tx(
+            &id("paid"),
+            &checking,
+            "Payment /Visa",
+            100.0,
+            expense,
+            card_payment,
+        ),
+        tx(
+            &id("received"),
+            &card,
+            "PAIEMENT REÇU - MERCI",
+            100.0,
+            income,
+            card_payment,
+        ),
+        // Paying a card that isn't connected: the only record of that spending, so counted.
+        tx(
+            &id("unmatched"),
+            &checking,
+            "Payment /American Express",
+            250.0,
+            expense,
+            card_payment,
+        ),
+        // A refund on the card: still income.
+        tx(
+            &id("refund"),
+            &card,
+            "Store refund",
+            20.0,
+            income,
+            Some((
+                "GENERAL_MERCHANDISE",
+                "GENERAL_MERCHANDISE_OTHER_GENERAL_MERCHANDISE",
+            )),
+        ),
+        // A loan payment counts once, as an expense from checking; the loan account's side doesn't.
+        tx(
+            &id("loan-paid"),
+            &checking,
+            "Loan Payment",
+            500.0,
+            expense,
+            loan_payment,
+        ),
+        tx(
+            &id("loan-received"),
+            &loan,
+            "Payment:500.00$",
+            500.0,
+            income,
+            loan_payment,
+        ),
+        tx(
+            &id("loan-interest"),
+            &loan,
+            "Capital increase",
+            9.99,
+            expense,
+            loan_payment,
+        ),
+        // Real income.
+        tx(
+            &id("salary"),
+            &checking,
+            "Payroll",
+            3000.0,
+            income,
+            Some(("INCOME", "INCOME_WAGES")),
+        ),
+    ];
+    repo::save_snapshot(
+        &db,
+        &user.id,
+        &ItemSnapshot {
+            item_id: &id("item"),
+            encrypted_access_token: encrypt_plaid_token("access-sandbox-xyz", "secret").unwrap(),
+            institution_name: Some("Test Bank"),
+            cursor: None,
+            accounts: &accounts,
+            transactions: &transactions,
+            removed_transaction_ids: &[],
+            prune_missing_transactions: true,
+        },
+    )
+    .await
+    .unwrap();
+
+    let state = repo::connection_state(&db, &user.id).await.unwrap();
+    let is_transfer = |name: &str| {
+        find(&state.recent_transactions, &id(name))
+            .unwrap()
+            .is_transfer
+    };
+    for name in ["paid", "received", "loan-received", "loan-interest"] {
+        assert!(is_transfer(name), "{name} should be a transfer");
+    }
+    for name in ["purchase", "unmatched", "refund", "loan-paid", "salary"] {
+        assert!(!is_transfer(name), "{name} should count");
+    }
+
+    let filters = TransactionFilters {
+        month: Some("2026-11".into()),
+        ..Default::default()
+    };
+    let summary = transactions::summary(&db, &user.id, &filters)
+        .await
+        .unwrap();
+    assert_eq!(summary.total_income, 3020.0, "salary + refund");
+    assert_eq!(
+        summary.total_expenses, 850.0,
+        "purchase + unmatched card payment + loan payment"
+    );
+    assert_eq!(summary.transfer_count, 4);
+
+    // The "counted" filter lists exactly what the totals add up...
+    let counted = TransactionFilters {
+        counted: Some(true),
+        ..filters.clone()
+    };
+    let listed = transactions::paged(&db, &user.id, &counted, 1, 50)
+        .await
+        .unwrap();
+    let sum = |flow: FinanceEntryType| -> f64 {
+        listed
+            .transactions
+            .iter()
+            .filter(|t| t.flow == flow)
+            .map(|t| t.amount)
+            .sum()
+    };
+    assert_eq!(sum(FinanceEntryType::Income), summary.total_income);
+    assert_eq!(sum(FinanceEntryType::Expense), summary.total_expenses);
+    // ...and the opposite lists what they leave out.
+    let left_out = TransactionFilters {
+        counted: Some(false),
+        ..filters.clone()
+    };
+    let listed = transactions::paged(&db, &user.id, &left_out, 1, 50)
+        .await
+        .unwrap();
+    let mut names: Vec<_> = listed
+        .transactions
+        .iter()
+        .map(|t| t.transaction_id.clone())
+        .collect();
+    names.sort();
+    let mut expected: Vec<_> = ["paid", "received", "loan-received", "loan-interest"]
+        .map(id)
+        .to_vec();
+    expected.sort();
+    assert_eq!(names, expected);
+
+    repo::disconnect(&db, &user.id, None).await.unwrap();
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(&user.id)
+        .execute(&db)
+        .await
+        .unwrap();
 }

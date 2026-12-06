@@ -18,6 +18,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   const maxAmount = url.searchParams.get("maxAmount") ?? "";
   const categoryId = url.searchParams.get("categoryId") ?? "";
   const subCategoryId = url.searchParams.get("subCategoryId") ?? "";
+  // "true": only transactions counted in the totals; "false": only the ones left out.
+  const counted = url.searchParams.get("counted") ?? "";
   const sortBy = url.searchParams.get("sortBy") ?? "";
   const sortDir = url.searchParams.get("sortDir") ?? "";
 
@@ -28,6 +30,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   if (maxAmount) txParams.set("maxAmount", maxAmount);
   if (categoryId) txParams.set("categoryId", categoryId);
   if (subCategoryId) txParams.set("subCategoryId", subCategoryId);
+  if (counted) txParams.set("counted", counted);
   if (sortBy) txParams.set("sortBy", sortBy);
   if (sortDir) txParams.set("sortDir", sortDir);
 
@@ -38,6 +41,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   if (maxAmount) summaryParams.set("maxAmount", maxAmount);
   if (categoryId) summaryParams.set("categoryId", categoryId);
   if (subCategoryId) summaryParams.set("subCategoryId", subCategoryId);
+  // `counted` isn't sent: the summary's totals already count only what counts, so they stay the
+  // month's real totals whichever way the list is filtered.
 
   const [pagedTransactions, txSummary] = await Promise.all([
     httpGetTransactions(txParams, headers),
@@ -47,6 +52,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   return {
     pagedTransactions: pagedTransactions ?? null,
     txSummary: txSummary ?? null,
-    filters: { month, page, flow, search, minAmount, maxAmount, categoryId, subCategoryId, sortBy, sortDir },
+    filters: { month, page, flow, search, minAmount, maxAmount, categoryId, subCategoryId, counted, sortBy, sortDir },
   };
 };

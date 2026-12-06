@@ -69,6 +69,8 @@ fn to_transaction(tx: PlaidTransaction) -> BankTransaction {
         sub_category_id: None,
         sub_category_name: None,
         is_internal: false,
+        // Decided by SQL when the transaction is read back, since it depends on other accounts.
+        is_transfer: false,
     }
 }
 

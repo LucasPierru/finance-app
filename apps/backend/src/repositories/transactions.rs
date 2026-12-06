@@ -11,31 +11,60 @@ use crate::models::{
     SortDir, SubCategoryTotal, TransactionFilters, TransactionSummary,
 };
 
-/// Columns for `BankTransaction`, reading from a table aliased `t` joined to `c` and `sc`.
-pub const TX_COLUMNS: &str =
-    "t.id, t.account_id, TO_CHAR(t.date, 'YYYY-MM-DD') AS date, t.name, t.merchant_name, \
-     t.amount::float8 AS amount, t.iso_currency_code, t.plaid_category, t.pending, \
-     t.personal_finance_category, t.personal_finance_category_detailed, t.category_id, t.flow, \
-     t.is_internal, t.sub_category_id, c.name AS category_name, sc.name AS sub_category_name";
-
-pub const TX_JOINS: &str = "LEFT JOIN categories c ON c.id = t.category_id \
-     LEFT JOIN subcategories sc ON sc.id = t.sub_category_id";
-
-/// Rows that count as one-off transactions (not recurring entries).
-const ONE_OFF: &str = "(t.source = 'plaid' OR (t.source = 'manual' AND t.frequency IS NULL))";
-
-/// Transfers between the user's own accounts and credit-card payments, which would otherwise be
-/// counted twice. ACH rent/mortgage payments arrive as TRANSFER_OUT but are real expenses, so
-/// TRANSFER_OUT is deliberately not excluded as a whole.
-const IS_TRANSFER: &str = "COALESCE(
-    t.personal_finance_category_detailed = 'TRANSFER_OUT_CREDIT_CARD_PAYMENT'
+/// True (as SQL, for a row of `transactions` aliased `t`) when the row moves money between the
+/// user's own accounts, so counting it would count the same money twice. Such rows are left out of
+/// income and expense totals:
+///
+/// - Everything on a loan account (payments received, disbursements, capitalized interest): it
+///   only tracks the debt. A loan payment still counts once, as an expense where the money left.
+/// - A payment received on a credit card: not income.
+/// - A credit-card payment leaving a bank account, when the payment shows up on one of the user's
+///   connected cards within 7 days: the purchases it pays for are already counted. If the card
+///   isn't connected, the payment is the only record of that spending, so it stays an expense.
+/// - Money arriving from another of the user's accounts or from savings.
+/// - Older Plaid categories and names that mark card payments (also used for manual entries).
+///
+/// ACH rent/mortgage payments arrive as TRANSFER_OUT but are real expenses, so TRANSFER_OUT is
+/// deliberately not excluded as a whole.
+macro_rules! is_transfer_sql {
+    () => {
+        "COALESCE(
+    (SELECT pa.type FROM plaid_accounts pa WHERE pa.account_id = t.account_id) = 'loan'
+    OR (t.flow = 'income' AND t.personal_finance_category = 'LOAN_PAYMENTS'
+        AND (SELECT pa.type FROM plaid_accounts pa WHERE pa.account_id = t.account_id) = 'credit')
+    OR (t.flow = 'expense'
+        AND t.personal_finance_category_detailed IN ('LOAN_PAYMENTS_CREDIT_CARD_PAYMENT', 'TRANSFER_OUT_CREDIT_CARD_PAYMENT')
+        AND EXISTS (
+          SELECT 1 FROM transactions p JOIN plaid_accounts pa ON pa.account_id = p.account_id
+          WHERE p.user_id = t.user_id AND pa.type = 'credit' AND p.account_id <> t.account_id
+            AND p.flow = 'income' AND p.amount = t.amount
+            AND p.date BETWEEN t.date - 7 AND t.date + 7))
     OR (t.personal_finance_category = 'TRANSFER_IN'
         AND t.personal_finance_category_detailed IN ('TRANSFER_IN_ACCOUNT_TRANSFER', 'TRANSFER_IN_SAVINGS'))
     OR (LOWER(t.plaid_category->>0) = 'transfer' AND LOWER(t.plaid_category->>1) = 'credit card')
     OR LOWER(t.name) LIKE '%credit card payment%'
     OR LOWER(t.name) LIKE '%autopay%',
     FALSE
-  )";
+  )"
+    };
+}
+const IS_TRANSFER: &str = is_transfer_sql!();
+
+/// Columns for `BankTransaction`, reading from a table aliased `t` joined to `c` and `sc`.
+pub const TX_COLUMNS: &str = concat!(
+    "t.id, t.account_id, TO_CHAR(t.date, 'YYYY-MM-DD') AS date, t.name, t.merchant_name, \
+     t.amount::float8 AS amount, t.iso_currency_code, t.plaid_category, t.pending, \
+     t.personal_finance_category, t.personal_finance_category_detailed, t.category_id, t.flow, \
+     t.is_internal, t.sub_category_id, c.name AS category_name, sc.name AS sub_category_name, (",
+    is_transfer_sql!(),
+    ") AS is_transfer"
+);
+
+pub const TX_JOINS: &str = "LEFT JOIN categories c ON c.id = t.category_id \
+     LEFT JOIN subcategories sc ON sc.id = t.sub_category_id";
+
+/// Rows that count as one-off transactions (not recurring entries).
+const ONE_OFF: &str = "(t.source = 'plaid' OR (t.source = 'manual' AND t.frequency IS NULL))";
 
 /// Similarity (0..1, pg_trgm) above which "apply to similar" treats two merchant names as the same.
 const FUZZY_SIMILARITY_THRESHOLD: f64 = 0.45;
@@ -59,6 +88,7 @@ pub struct TransactionRow {
     sub_category_id: Option<String>,
     category_name: Option<String>,
     sub_category_name: Option<String>,
+    is_transfer: bool,
 }
 
 impl TransactionRow {
@@ -89,6 +119,7 @@ impl TransactionRow {
             sub_category_id: non_empty(self.sub_category_id),
             sub_category_name: non_empty(self.sub_category_name),
             is_internal: self.is_internal,
+            is_transfer: self.is_transfer,
         })
     }
 }
@@ -139,6 +170,12 @@ fn filtered<'a>(
         qb.push(" AND t.sub_category_id = ")
             .push_bind(sub_category_id.clone());
     }
+    // Same condition the summary uses for its totals.
+    match filters.counted {
+        Some(true) => qb.push(format!(" AND NOT t.is_internal AND NOT {IS_TRANSFER}")),
+        Some(false) => qb.push(format!(" AND (t.is_internal OR {IS_TRANSFER})")),
+        None => &mut qb,
+    };
     qb
 }
 
