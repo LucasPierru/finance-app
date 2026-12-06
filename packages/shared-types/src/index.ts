@@ -155,15 +155,52 @@ export type CombinedTransactionSummary = { current: TransactionSummary, previous
 
 export type PagedTransactionsResult = { transactions: Array<BankTransaction>, total: number, page: number, pageSize: number, totalPages: number, };
 
+export type BudgetItemKind = "spending" | "buffer" | "goal";
+
 export type Budget = { id: string, name: string, categoryId: string | null, categoryName: string | null, amount: number, period: BudgetPeriod, };
 
 export type CreateBudgetBody = { name?: string, categoryId?: string | null, amount?: number, period?: BudgetPeriod, };
 
-export type BudgetPlanItem = { id: string, planId: string, categoryId: string | null, categoryName: string | null, subCategoryId: string | null, subCategoryName: string | null, amount: number, period: FinanceFrequency, flow: FinanceEntryType, };
+export type BudgetPlanItem = { id: string, planId: string, categoryId: string | null, categoryName: string | null, subCategoryId: string | null, subCategoryName: string | null, 
+/**
+ * Spending: the limit (or expected income) per period. Buffer: the monthly contribution.
+ * Goal: not used (see `set_aside`).
+ */
+amount: number, period: FinanceFrequency, flow: FinanceEntryType, kind: BudgetItemKind, 
+/**
+ * The fund's or goal's name ("Small repairs", "MacBook Pro"); null for spending lines.
+ */
+name: string | null, 
+/**
+ * Buffer and goal: the amount to reach.
+ */
+targetAmount: number | null, 
+/**
+ * Buffer and goal: what is already put aside, kept up to date by the user.
+ */
+savedAmount: number, 
+/**
+ * Goal: the month to have the money by, as `YYYY-MM-DD` (the first of the month).
+ */
+targetDate: string | null, 
+/**
+ * Set by the server: what to put aside this month. Buffer: the contribution, capped at
+ * what is missing, 0 once full. Goal: what is missing spread over the months left.
+ * Always 0 for spending lines.
+ */
+setAside: number, };
 
 export type BudgetPlan = { id: string, name: string, isFavorite: boolean, items: Array<BudgetPlanItem>, };
 
-export type BudgetPlanItemInput = { categoryId?: string | null, subCategoryId?: string | null, amount?: number, period?: FinanceFrequency, flow?: FinanceEntryType, };
+export type BudgetPlanItemInput = { categoryId?: string | null, subCategoryId?: string | null, amount?: number, period?: FinanceFrequency, flow?: FinanceEntryType, 
+/**
+ * Defaults to `spending`.
+ */
+kind?: BudgetItemKind, name?: string | null, targetAmount?: number | null, savedAmount?: number | null, 
+/**
+ * `YYYY-MM` or `YYYY-MM-DD`; stored as the first of that month.
+ */
+targetDate?: string | null, };
 
 export type CreateBudgetPlanBody = { name?: string, items?: Array<BudgetPlanItemInput>, };
 

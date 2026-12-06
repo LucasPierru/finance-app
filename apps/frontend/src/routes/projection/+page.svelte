@@ -16,7 +16,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
   import { cssHsl } from "$lib/utils/chart";
   import { formatCurrency } from "$lib/utils/format";
-  import { toMonthly } from "$lib/utils/budget";
+  import { planMonthlyExpenses, planMonthlyIncome } from "$lib/utils/budget";
   import type { BudgetPlan } from "@finance-app/shared-types";
   import { Flame, AlertTriangle, Calculator } from "lucide-svelte";
 
@@ -48,19 +48,9 @@
 
   const selectedPlan = $derived(budgetPlans.find((p) => p.id === selectedPlanId) ?? null);
 
-  const budgetMonthlyIncome = $derived.by(() => {
-    if (!selectedPlan) return 0;
-    return selectedPlan.items
-      .filter((i) => i.flow === "income")
-      .reduce((sum, i) => sum + toMonthly(i.amount, i.period), 0);
-  });
-
-  const budgetMonthlyExpenses = $derived.by(() => {
-    if (!selectedPlan) return 0;
-    return selectedPlan.items
-      .filter((i) => (i.flow ?? "expense") === "expense")
-      .reduce((sum, i) => sum + toMonthly(i.amount, i.period), 0);
-  });
+  const budgetMonthlyIncome = $derived(selectedPlan ? planMonthlyIncome(selectedPlan) : 0);
+  // Money set aside for buffers and goals will be spent, so it isn't invested.
+  const budgetMonthlyExpenses = $derived(selectedPlan ? planMonthlyExpenses(selectedPlan) : 0);
 
   const activeRevenue = $derived(selectedPlan ? budgetMonthlyIncome : $effectiveTotalRevenue);
   const activeCosts = $derived(selectedPlan ? budgetMonthlyExpenses : $effectiveTotalCosts);

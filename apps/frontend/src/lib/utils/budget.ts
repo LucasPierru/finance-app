@@ -1,4 +1,4 @@
-import type { BudgetPlan, BudgetPlanItem, FinanceCategory } from "@finance-app/shared-types";
+import type { BudgetPlan, BudgetPlanItem, CreateBudgetPlanBody, FinanceCategory } from "@finance-app/shared-types";
 import type { FinanceItem } from "$lib/stores/finance";
 
 export type Period = "weekly" | "biweekly" | "monthly" | "yearly";
@@ -18,6 +18,86 @@ export function periodLabel(period: Period): string {
 }
 
 export type CostItem = FinanceItem & { subCategoryId?: string };
+
+/** A spending limit or expected income, tracked against the month's transactions. */
+export function isSpendingItem(item: BudgetPlanItem): boolean {
+  return (item.kind ?? "spending") === "spending";
+}
+
+/** A buffer fund or a savings goal: money put aside each month (`setAside`, from the server). */
+export function isFundItem(item: BudgetPlanItem): boolean {
+  return item.kind === "buffer" || item.kind === "goal";
+}
+
+export function planMonthlyIncome(plan: BudgetPlan): number {
+  return plan.items
+    .filter((i) => isSpendingItem(i) && i.flow === "income")
+    .reduce((sum, i) => sum + toMonthly(i.amount, i.period as Period), 0);
+}
+
+/** What the plan sends to buffers and goals this month. */
+export function planMonthlySetAside(plan: BudgetPlan): number {
+  return plan.items.filter(isFundItem).reduce((sum, i) => sum + i.setAside, 0);
+}
+
+/** Monthly spending limits plus what is set aside for buffers and goals. */
+export function planMonthlyExpenses(plan: BudgetPlan): number {
+  const spending = plan.items
+    .filter((i) => isSpendingItem(i) && (i.flow ?? "expense") === "expense")
+    .reduce((sum, i) => sum + toMonthly(i.amount, i.period as Period), 0);
+  return spending + planMonthlySetAside(plan);
+}
+
+/** The request body that saves `plan` again as it is, for example after changing a saved amount. */
+export function planToBody(plan: BudgetPlan): CreateBudgetPlanBody {
+  return {
+    name: plan.name,
+    items: plan.items.map((i) => ({
+      categoryId: i.categoryId,
+      subCategoryId: i.subCategoryId,
+      amount: i.amount,
+      period: i.period,
+      flow: i.flow,
+      kind: i.kind,
+      name: i.name,
+      targetAmount: i.targetAmount,
+      savedAmount: i.savedAmount,
+      targetDate: i.targetDate,
+    })),
+  };
+}
+
+/**
+ * Preview of the server's `setAside` for a line not saved yet (the plan form). The server's
+ * `budget_plans::set_aside` is the rule; keep the two in step.
+ */
+export function previewSetAside(
+  kind: "buffer" | "goal",
+  monthly: number,
+  target: number,
+  saved: number,
+  targetMonth: string,
+  today = new Date(),
+): number {
+  const missing = Math.max(target - saved, 0);
+  let value: number;
+  if (kind === "buffer") {
+    value = Math.min(monthly, missing);
+  } else {
+    const [year, month] = targetMonth.split("-").map(Number);
+    const months = Number.isFinite(year) && Number.isFinite(month)
+      ? year * 12 + (month - 1) - (today.getFullYear() * 12 + today.getMonth())
+      : 1;
+    value = missing / Math.max(months, 1);
+  }
+  return Math.round(value * 100) / 100;
+}
+
+/** "Mar 2027" for a `YYYY-MM-DD` target date. */
+export function formatTargetMonth(date: string): string {
+  const [year, month] = date.split("-").map(Number);
+  return new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+}
 
 export function spentForItem(item: BudgetPlanItem, costs: CostItem[]): number {
   if (item.subCategoryId) {
@@ -82,11 +162,14 @@ export interface PlanHealth {
   totalSpent: number;
   overCount: number;
   budgetIncome: number;
+  /** Monthly amount put aside for buffers and goals. */
+  setAside: number;
 }
 
 export function buildPlanHealth(plan: BudgetPlan, costs: CostItem[]): PlanHealth | null {
-  const expenseItems = plan.items.filter((i) => (i.flow ?? "expense") === "expense");
-  if (expenseItems.length === 0) return null;
+  const expenseItems = plan.items.filter((i) => isSpendingItem(i) && (i.flow ?? "expense") === "expense");
+  const setAside = planMonthlySetAside(plan);
+  if (expenseItems.length === 0 && !plan.items.some(isFundItem)) return null;
   let totalBudget = 0;
   let totalSpent = 0;
   let overCount = 0;
@@ -96,9 +179,8 @@ export function buildPlanHealth(plan: BudgetPlan, costs: CostItem[]): PlanHealth
     totalSpent += spent;
     if (over) overCount++;
   }
-  const incomeItems = plan.items.filter((i) => i.flow === "income");
-  const budgetIncome = incomeItems.reduce((s, i) => s + toMonthly(i.amount, i.period as Period), 0);
-  return { totalBudget, totalSpent, overCount, budgetIncome };
+  const budgetIncome = planMonthlyIncome(plan);
+  return { totalBudget, totalSpent, overCount, budgetIncome, setAside };
 }
 
 const SPENT_OK = "hsl(142 71% 45% / 0.85)";

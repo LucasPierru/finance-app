@@ -263,7 +263,7 @@ flowchart LR
 | FIN-UC-15 | **Manage recurring income and expenses.** Add, edit and remove entries such as salary or rent, with their frequency. | ✅ |
 | FIN-UC-16 | **Create or edit a budget plan.** Name a plan, add lines per category or sub-category, mark one plan as favorite. | ✅ Creating a plan from past spending is planned. |
 | FIN-UC-17 | **Follow the budget during the month.** See spent versus budget per line and how much of the month has passed. | ✅ |
-| FIN-UC-18 | **Manage savings goals.** Set a target amount and date, track progress, see the monthly saving needed. | 🔲 |
+| FIN-UC-18 | **Manage savings goals.** Set a target amount and date, track progress, see the monthly saving needed. | 🟡 Inside budget plans (FIN-FR-45). |
 
 ### 2.4 Project
 
@@ -438,7 +438,8 @@ flowchart LR
 | FIN-FR-40 | Spending in categories that no line covers shall appear as an "Everything else" line, so the plan accounts for every dollar. | Should | R2 | 🔲 |
 | FIN-FR-41 | The system shall propose a new plan from history: one line per category, set to the average monthly spending of the last 3 complete months, rounded. The user edits it before saving. | Should | R2 | 🔲 |
 | FIN-FR-42 | The system shall alert the user when a budget line reaches 80% and 100% of its amount: in the app, and by email if enabled. | Should | R2 | 🔲 |
-| FIN-FR-43 | The user shall be able to create savings goals (name, target amount, optional date, amount already saved). Progress comes from manual contributions or a linked account's balance. The system computes the monthly saving each goal needs and compares the total with the current surplus. | Should | R2 | 🔲 |
+| FIN-FR-43 | The user shall be able to create savings goals (name, target amount, optional date, amount already saved). Progress comes from manual contributions or a linked account's balance. The system computes the monthly saving each goal needs and compares the total with the current surplus. | Should | R2 | 🟡 Goals are lines of a budget plan (FIN-FR-45): the amount saved is entered by hand, and the monthly saving is computed and taken from the plan's surplus. Linking an account is planned. |
+| FIN-FR-45 | A budget plan shall also hold money put aside: **buffer funds** for small costs that can't wait (name, target, amount saved, monthly contribution; the contribution stops at the amount still missing, and once the fund is full) and **savings goals** for a planned purchase (name, price, target month, amount saved; the monthly amount is what's missing divided by the months before the target month, at least one). Both count in the plan's monthly net and in the projection, not in the spending charts, and the amount saved can be updated from the budget page. | Should | R2 | ✅ |
 | FIN-FR-44 | The user shall be able to order goals by priority; the projection shows when each is reached. | Could | R3 | 🔲 |
 
 #### 4.2.5 Net worth and projection

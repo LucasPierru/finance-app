@@ -9,18 +9,44 @@
   import { Plus, Trash2 } from "lucide-svelte";
   import type { BudgetPlan, FinanceCategory } from "@finance-app/shared-types";
   import CategorySelect from "$lib/components/CategorySelect.svelte";
-  import { toMonthly } from "$lib/utils/budget";
+  import { previewSetAside, toMonthly } from "$lib/utils/budget";
+  import { formatCurrency } from "$lib/utils/format";
 
   type Period = "weekly" | "biweekly" | "monthly" | "yearly";
   type Flow = "income" | "expense";
+  type Kind = "spending" | "buffer" | "goal";
 
   interface ItemDraft {
     key: number;
+    kind: Kind;
     flow: Flow;
     /** Raw category or subcategory ID shown in the <select>. Resolved on submit. */
     selectValue: string;
+    /** Spending: the limit per period. Buffer: the monthly contribution. Unused for goals. */
     amount: string;
     period: Period;
+    /** Buffer and goal fields. */
+    name: string;
+    target: string;
+    saved: string;
+    /** Goal: `YYYY-MM`, from <input type="month">. */
+    targetMonth: string;
+  }
+
+  function blankItem(key: number, kind: Kind, flow: Flow = "expense"): ItemDraft {
+    return { key, kind, flow, selectValue: "", amount: "", period: "monthly", name: "", target: "", saved: "", targetMonth: "" };
+  }
+
+  function positive(value: string): number {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  /** What a buffer or goal draft would set aside per month, as the server will compute it. */
+  function draftSetAside(item: ItemDraft): number {
+    if (item.kind === "spending") return 0;
+    if (item.kind === "goal" && !item.targetMonth) return 0;
+    return previewSetAside(item.kind, positive(item.amount), positive(item.target), positive(item.saved), item.targetMonth);
   }
 
   let {
@@ -78,12 +104,17 @@
       editPlan && editPlan.items.length > 0
         ? editPlan.items.map((item, i) => ({
             key: i,
+            kind: (item.kind ?? "spending") as Kind,
             flow: item.flow ?? "expense",
             selectValue: toSelectValue(item.categoryId, item.subCategoryId),
-            amount: String(item.amount),
+            amount: item.kind === "goal" ? "" : String(item.amount),
             period: item.period as Period,
+            name: item.name ?? "",
+            target: item.targetAmount != null ? String(item.targetAmount) : "",
+            saved: item.savedAmount ? String(item.savedAmount) : "",
+            targetMonth: item.targetDate?.slice(0, 7) ?? "",
           }))
-        : [{ key: 0, flow: "expense" as Flow, selectValue: "", amount: "", period: "monthly" as Period }],
+        : [blankItem(0, "spending")],
     ),
   );
   let error = $state<string | null>(null);
@@ -94,8 +125,11 @@
     isSubmitting = submitting;
   });
 
-  const incomeItems = $derived(items.filter((i) => i.flow === "income"));
-  const expenseItems = $derived(items.filter((i) => i.flow === "expense"));
+  const incomeItems = $derived(items.filter((i) => i.kind === "spending" && i.flow === "income"));
+  const expenseItems = $derived(items.filter((i) => i.kind === "spending" && i.flow === "expense"));
+  const bufferItems = $derived(items.filter((i) => i.kind === "buffer"));
+  const goalItems = $derived(items.filter((i) => i.kind === "goal"));
+  const monthlySetAside = $derived(items.reduce((sum, i) => sum + draftSetAside(i), 0));
 
   const budgetMonthlyIncome = $derived(
     incomeItems.reduce((sum, i) => {
@@ -109,10 +143,10 @@
       return sum + (Number.isFinite(amt) && amt > 0 ? toMonthly(amt, i.period) : 0);
     }, 0),
   );
-  const budgetNet = $derived(budgetMonthlyIncome - budgetMonthlyExpenses);
+  const budgetNet = $derived(budgetMonthlyIncome - budgetMonthlyExpenses - monthlySetAside);
 
-  function addItem(flow: Flow) {
-    items = [...items, { key: nextKey, flow, selectValue: "", amount: "", period: "monthly" }];
+  function addItem(flow: Flow, kind: Kind = "spending") {
+    items = [...items, blankItem(nextKey, kind, flow)];
     nextKey += 1;
   }
 
@@ -128,10 +162,13 @@
       return;
     }
 
-    const validItems = items.filter((item) => {
-      const amt = Number(item.amount);
-      return Number.isFinite(amt) && amt > 0;
-    });
+    // Empty spending rows are skipped. A buffer or goal row with anything typed in is sent as is,
+    // so the server can say what's missing instead of the row silently disappearing.
+    const validItems = items.filter((item) =>
+      item.kind === "spending"
+        ? positive(item.amount) > 0
+        : [item.name, item.target, item.saved, item.amount, item.targetMonth].some((v) => v.trim() !== ""),
+    );
 
     if (validItems.length === 0) {
       error = "Add at least one item with a valid amount.";
@@ -141,6 +178,16 @@
     const planBody = {
       name: planName.trim(),
       items: validItems.map((item) => {
+        if (item.kind !== "spending") {
+          return {
+            kind: item.kind,
+            name: item.name.trim() || null,
+            targetAmount: item.target.trim() ? Number(item.target) : null,
+            savedAmount: item.saved.trim() ? Number(item.saved) : 0,
+            amount: item.kind === "buffer" && item.amount.trim() ? Number(item.amount) : undefined,
+            targetDate: item.kind === "goal" ? item.targetMonth || null : null,
+          };
+        }
         const { categoryId, subCategoryId } = resolveIds(item.selectValue, item.flow);
         return {
           categoryId,
@@ -287,10 +334,133 @@
     </Button>
   </div>
 
+  <div class="border-t border-[#252a3a]"></div>
+
+  <!-- Buffer funds -->
+  <div class="space-y-2">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="h-1.5 w-1.5 rounded-full bg-sky-400"></span>
+        <p class="text-sm font-medium text-slate-300">Buffer funds</p>
+      </div>
+      <p class="mt-0.5 text-xs text-slate-500">
+        A small cushion for things that can't wait, like replacing a broken chair. You add to it every month until it's full.
+      </p>
+    </div>
+
+    {#each bufferItems as item (item.key)}
+      <div class="rounded-lg border border-[#252a3a] p-2.5 space-y-2">
+        <div class="flex items-center gap-2">
+          <Input bind:value={item.name} placeholder="Name, e.g. Small repairs" class="flex-1 min-w-0" aria-label="Fund name" />
+          <Button
+            onclick={() => removeItem(item.key)}
+            variant="ghost"
+            size="icon-sm"
+            class="shrink-0 text-rose-500 hover:text-rose-300 hover:bg-rose-950/40"
+            aria-label="Remove fund"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+          </Button>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="space-y-1 text-xs text-slate-500">
+            Target
+            <Input bind:value={item.target} type="number" min="0" placeholder="500" />
+          </label>
+          <label class="space-y-1 text-xs text-slate-500">
+            Saved so far
+            <Input bind:value={item.saved} type="number" min="0" placeholder="0" />
+          </label>
+          <label class="space-y-1 text-xs text-slate-500">
+            Add each month
+            <Input bind:value={item.amount} type="number" min="0" placeholder="50" />
+          </label>
+        </div>
+        {#if positive(item.target) > 0 && positive(item.saved) >= positive(item.target)}
+          <p class="text-xs text-emerald-400">Full: nothing to add this month.</p>
+        {/if}
+      </div>
+    {/each}
+
+    <Button
+      onclick={() => addItem("expense", "buffer")}
+      variant="ghost"
+      size="sm"
+      class="text-sky-400 hover:text-sky-300 hover:bg-sky-950/30 px-2"
+    >
+      <Plus class="h-4 w-4" />
+      Add buffer fund
+    </Button>
+  </div>
+
+  <div class="border-t border-[#252a3a]"></div>
+
+  <!-- Savings goals -->
+  <div class="space-y-2">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="h-1.5 w-1.5 rounded-full bg-violet-400"></span>
+        <p class="text-sm font-medium text-slate-300">Savings goals</p>
+      </div>
+      <p class="mt-0.5 text-xs text-slate-500">
+        Something you plan to buy in a few months. The app works out how much to put aside each month.
+      </p>
+    </div>
+
+    {#each goalItems as item (item.key)}
+      {@const perMonth = draftSetAside(item)}
+      <div class="rounded-lg border border-[#252a3a] p-2.5 space-y-2">
+        <div class="flex items-center gap-2">
+          <Input bind:value={item.name} placeholder="Name, e.g. MacBook Pro" class="flex-1 min-w-0" aria-label="Goal name" />
+          <Button
+            onclick={() => removeItem(item.key)}
+            variant="ghost"
+            size="icon-sm"
+            class="shrink-0 text-rose-500 hover:text-rose-300 hover:bg-rose-950/40"
+            aria-label="Remove goal"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+          </Button>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="space-y-1 text-xs text-slate-500">
+            Price
+            <Input bind:value={item.target} type="number" min="0" placeholder="2400" />
+          </label>
+          <label class="space-y-1 text-xs text-slate-500">
+            Saved so far
+            <Input bind:value={item.saved} type="number" min="0" placeholder="0" />
+          </label>
+          <label class="space-y-1 text-xs text-slate-500">
+            Buy in
+            <Input bind:value={item.targetMonth} type="month" />
+          </label>
+        </div>
+        {#if positive(item.target) > 0 && item.targetMonth}
+          <p class="text-xs {perMonth > 0 ? 'text-violet-300' : 'text-emerald-400'}">
+            {perMonth > 0 ? `Put aside ${formatCurrency(perMonth)} / mo` : "Fully saved"}
+          </p>
+        {/if}
+      </div>
+    {/each}
+
+    <Button
+      onclick={() => addItem("expense", "goal")}
+      variant="ghost"
+      size="sm"
+      class="text-violet-400 hover:text-violet-300 hover:bg-violet-950/30 px-2"
+    >
+      <Plus class="h-4 w-4" />
+      Add savings goal
+    </Button>
+  </div>
+
   <!-- Net summary -->
-  {#if budgetMonthlyIncome > 0 || budgetMonthlyExpenses > 0}
+  {#if budgetMonthlyIncome > 0 || budgetMonthlyExpenses > 0 || monthlySetAside > 0}
     <div class="flex items-center justify-between rounded-lg border border-[#252a3a] bg-[#0d0f14] px-4 py-2.5 text-sm">
-      <span class="text-slate-500">Monthly net</span>
+      <span class="text-slate-500">
+        Monthly net{#if monthlySetAside > 0}<span class="text-xs"> (after {formatCurrency(monthlySetAside)} set aside)</span>{/if}
+      </span>
       <span class="font-semibold {budgetNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
         {budgetNet >= 0 ? "+" : ""}{budgetNet.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })} / mo
       </span>

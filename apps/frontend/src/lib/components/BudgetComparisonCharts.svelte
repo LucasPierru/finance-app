@@ -7,7 +7,7 @@
   import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "$lib/components/ui/card";
   import type { FinanceItem } from "$lib/stores/finance";
   import type { BudgetPlan } from "@finance-app/shared-types";
-  import { toMonthly, spentForItem, spentColor } from "$lib/utils/budget";
+  import { toMonthly, spentForItem, spentColor, isSpendingItem } from "$lib/utils/budget";
   import { cssHsl, SPENT_OK, SPENT_WARN, SPENT_OVER } from "$lib/utils/chart";
   import { formatCurrency } from "$lib/utils/format";
 
@@ -39,8 +39,8 @@
   const selectedPlan = $derived(budgetPlans.find((p) => p.id === selectedPlanId) ?? budgetPlans[0] ?? null);
 
   const chartData = $derived.by(() => {
-    if (!selectedPlan || selectedPlan.items.length === 0) return null;
-    const items = selectedPlan.items;
+    const items = selectedPlan?.items.filter(isSpendingItem) ?? [];
+    if (items.length === 0) return null;
     return {
       labels: items.map((item) => item.categoryName ?? "General"),
       budgets: items.map((item) => toMonthly(item.amount, item.period)),
@@ -49,12 +49,13 @@
   });
 
   const utilizationData = $derived.by(() => {
-    if (!selectedPlan || selectedPlan.items.length === 0) return null;
-    const totalBudget = selectedPlan.items.reduce(
+    const items = selectedPlan?.items.filter(isSpendingItem) ?? [];
+    if (items.length === 0) return null;
+    const totalBudget = items.reduce(
       (sum, item) => sum + toMonthly(item.amount, item.period),
       0,
     );
-    const totalSpent = selectedPlan.items.reduce((sum, item) => sum + spentForItem(item, costs), 0);
+    const totalSpent = items.reduce((sum, item) => sum + spentForItem(item, costs), 0);
     const pct = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0;
     const remaining = Math.max(totalBudget - totalSpent, 0);
     const isOver = totalSpent > totalBudget;

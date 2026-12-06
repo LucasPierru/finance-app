@@ -7,7 +7,7 @@
   import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "$lib/components/ui/card";
   import type { CostItem } from "$lib/utils/budget";
   import type { BudgetPlan } from "@finance-app/shared-types";
-  import { toMonthly, spentForItem } from "$lib/utils/budget";
+  import { toMonthly, spentForItem, isSpendingItem } from "$lib/utils/budget";
   import { cssHsl, SPENT_OK, SPENT_WARN, SPENT_OVER } from "$lib/utils/chart";
   import { formatCurrency } from "$lib/utils/format";
 
@@ -29,7 +29,7 @@
 
   const utilizationData = $derived.by(() => {
     if (!selectedPlan) return null;
-    const expenseItems = selectedPlan.items.filter((i) => (i.flow ?? "expense") === "expense");
+    const expenseItems = selectedPlan.items.filter((i) => isSpendingItem(i) && (i.flow ?? "expense") === "expense");
     if (expenseItems.length === 0) return null;
     const totalBudget = expenseItems.reduce(
       (sum, item) => sum + toMonthly(item.amount, item.period),

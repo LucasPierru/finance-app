@@ -161,9 +161,20 @@ CREATE TABLE IF NOT EXISTS budget_plan_items (
   category_name TEXT,
   sub_category_id TEXT REFERENCES subcategories(id) ON DELETE SET NULL,
   sub_category_name TEXT,
-  amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+  amount NUMERIC(14, 2) NOT NULL,
   period TEXT NOT NULL CHECK (period IN ('weekly', 'biweekly', 'monthly', 'yearly')),
   flow TEXT NOT NULL DEFAULT 'expense' CHECK (flow IN ('income', 'expense')),
+  -- spending: a limit tracked against transactions; buffer: a fund for small unplanned costs;
+  -- goal: saving for a purchase by target_date. Buffers and goals are always monthly expenses.
+  kind TEXT NOT NULL DEFAULT 'spending' CHECK (kind IN ('spending', 'buffer', 'goal')),
+  name TEXT,
+  target_amount NUMERIC(14, 2) CHECK (target_amount > 0),
+  saved_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (saved_amount >= 0),
+  target_date DATE,
+  CONSTRAINT budget_plan_items_amount_check CHECK (amount > 0 OR (kind = 'goal' AND amount >= 0)),
+  CONSTRAINT budget_plan_items_fund_check CHECK (
+    kind = 'spending' OR (name IS NOT NULL AND target_amount IS NOT NULL)),
+  CONSTRAINT budget_plan_items_goal_check CHECK (kind <> 'goal' OR target_date IS NOT NULL),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

@@ -694,6 +694,58 @@ async fn recurring_entries_settings_and_budget_plans() {
         .await
         .expect(201);
 
+    // Buffer funds and savings goals
+    let funds = api
+        .call(
+            "POST",
+            "/v1/budgets",
+            t,
+            Some(json!({ "name": "Funds", "items": [
+            { "kind": "buffer", "name": " Small repairs ", "targetAmount": 500, "savedAmount": 480,
+              "amount": 50, "period": "weekly", "categoryId": food["id"] },
+            { "kind": "goal", "name": "MacBook Pro", "targetAmount": "2400", "savedAmount": 2400,
+              "targetDate": "2020-01" },
+            { "categoryId": food["id"], "amount": 300, "period": "monthly" },
+        ] })),
+        )
+        .await
+        .expect(201);
+    let buffer = &funds["items"][0];
+    assert_eq!(buffer["kind"], "buffer");
+    assert_eq!(buffer["name"], "Small repairs");
+    assert_eq!(buffer["period"], "monthly", "funds are always monthly");
+    assert_eq!(buffer["categoryId"], Value::Null, "funds take no category");
+    assert_eq!(buffer["setAside"], 20.0, "only what is missing");
+    let goal = &funds["items"][1];
+    assert_eq!(goal["targetDate"], "2020-01-01");
+    assert_eq!(goal["setAside"], 0.0, "a funded goal needs nothing more");
+    assert_eq!(funds["items"][2]["kind"], "spending");
+    assert_eq!(funds["items"][2]["setAside"], 0.0);
+    let listed = api.get("/v1/budgets", &token).await;
+    let listed = find(&listed, "name", "Funds");
+    assert_eq!(listed["items"][0]["setAside"], 20.0);
+    assert_eq!(listed["items"][1]["targetAmount"], 2400.0);
+    for bad in [
+        json!({ "kind": "buffer", "name": "B", "targetAmount": 500 }),
+        json!({ "kind": "buffer", "targetAmount": 500, "amount": 50 }),
+        json!({ "kind": "buffer", "name": "B", "amount": 50 }),
+        json!({ "kind": "buffer", "name": "B", "targetAmount": 500, "amount": 50, "savedAmount": -1 }),
+        json!({ "kind": "goal", "name": "G", "targetAmount": 500 }),
+        json!({ "kind": "goal", "name": "G", "targetAmount": 500, "targetDate": "soon" }),
+        json!({ "kind": "piggy", "name": "G", "targetAmount": 500, "amount": 5 }),
+    ] {
+        api.call(
+            "POST",
+            "/v1/budgets",
+            t,
+            Some(json!({ "name": "Bad", "items": [bad] })),
+        )
+        .await
+        .expect(400);
+    }
+    let funds_path = format!("/v1/budgets/{}", funds["id"].as_str().unwrap());
+    api.call("DELETE", &funds_path, t, None).await.expect(204);
+
     let plan_path = format!("/v1/budgets/{}", plan["id"].as_str().unwrap());
     let updated = api
         .call(

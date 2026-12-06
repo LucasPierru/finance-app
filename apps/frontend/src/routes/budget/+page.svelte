@@ -6,15 +6,26 @@
   import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "$lib/components/ui/card";
   import { Button } from "$lib/components/ui/button";
   import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "$lib/utils/finance-view";
-  import { httpDeleteBudgetPlan, httpPutBudgetPlanFavorite } from "$lib/requests/budget";
+  import { httpDeleteBudgetPlan, httpPutBudgetPlan, httpPutBudgetPlanFavorite } from "$lib/requests/budget";
+  import { Input } from "$lib/components/ui/input";
   import BudgetPlanForm from "$lib/components/BudgetPlanForm.svelte";
   import DeleteModal from "$lib/components/DeleteModal.svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import BudgetBarChart from "$lib/components/BudgetBarChart.svelte";
   import BudgetDonutChart from "$lib/components/BudgetDonutChart.svelte";
   import MonthNavigation from "$lib/components/home/MonthNavigation.svelte";
-  import type { BudgetPlan } from "@finance-app/shared-types";
-  import { periodLabel, itemProgress, buildCurrentMonthCosts, buildPlanHealth, type CostItem } from "$lib/utils/budget";
+  import type { BudgetPlan, BudgetPlanItem } from "@finance-app/shared-types";
+  import {
+    periodLabel,
+    itemProgress,
+    buildCurrentMonthCosts,
+    buildPlanHealth,
+    formatTargetMonth,
+    isFundItem,
+    isSpendingItem,
+    planToBody,
+    type CostItem,
+  } from "$lib/utils/budget";
   import { formatCurrency } from "$lib/utils/format";
   import { getMonthKey } from "$lib/utils/date";
   import { Star, Pencil, Trash2, X } from "lucide-svelte";
@@ -111,6 +122,44 @@
     }
   }
 
+  // "Update saved" dialog for a buffer fund or a savings goal
+  let savedDialogOpen = $state(false);
+  let savedPlan = $state<BudgetPlan | null>(null);
+  let savedItemIndex = $state(-1);
+  let savedValue = $state("");
+  let savedSaving = $state(false);
+  let savedError = $state<string | null>(null);
+  const savedItem = $derived<BudgetPlanItem | null>(savedPlan?.items[savedItemIndex] ?? null);
+
+  function openSavedDialog(plan: BudgetPlan, item: BudgetPlanItem) {
+    savedPlan = plan;
+    savedItemIndex = plan.items.indexOf(item);
+    savedValue = String(item.savedAmount);
+    savedError = null;
+    savedDialogOpen = true;
+  }
+
+  async function saveSavedAmount() {
+    if (!savedPlan || !savedItem) return;
+    const value = Number(savedValue);
+    if (savedValue.trim() === "" || !Number.isFinite(value) || value < 0) {
+      savedError = "Enter an amount of 0 or more.";
+      return;
+    }
+    const body = planToBody(savedPlan);
+    body.items![savedItemIndex].savedAmount = value;
+    savedSaving = true;
+    try {
+      const plan = await httpPutBudgetPlan(savedPlan.id, body);
+      budgetPlans = budgetPlans.map((p) => (p.id === plan.id ? plan : p));
+      savedDialogOpen = false;
+    } catch (error) {
+      savedError = `It couldn't be saved (${errorMessage(error, "network error")}).`;
+    } finally {
+      savedSaving = false;
+    }
+  }
+
   function openDeleteModal(plan: BudgetPlan) {
     deletingPlan = plan;
     deleteModalOpen = true;
@@ -162,14 +211,20 @@
           <span class="text-slate-600"> / </span>
           {formatCurrency(planHealth.totalBudget)} budgeted
         </span>
+        {#if planHealth.setAside > 0}
+          <span class="text-slate-500">·</span>
+          <span class="text-sky-300">{formatCurrency(planHealth.setAside)} set aside</span>
+        {/if}
         {#if planHealth.budgetIncome > 0}
-          {@const net = planHealth.budgetIncome - planHealth.totalBudget}
+          {@const net = planHealth.budgetIncome - planHealth.totalBudget - planHealth.setAside}
           <span class="text-slate-500">·</span>
           <span class="{net >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
             {net >= 0 ? "+" : ""}{formatCurrency(net)}/mo net
           </span>
         {/if}
-        {#if planHealth.overCount > 0}
+        {#if planHealth.totalBudget === 0}
+          <!-- Only funds and goals: no spending limits to be over. -->
+        {:else if planHealth.overCount > 0}
           <span class="text-rose-400">{planHealth.overCount} categor{planHealth.overCount === 1 ? "y" : "ies"} over</span>
         {:else}
           <span class="text-emerald-400">All categories on track</span>
@@ -274,8 +329,9 @@
               {#if plan.items.length === 0}
                 <p class="text-sm text-slate-600">No category limits set.</p>
               {:else}
-                {@const planIncomeItems = plan.items.filter((i) => i.flow === "income")}
-                {@const planExpenseItems = plan.items.filter((i) => (i.flow ?? "expense") === "expense")}
+                {@const planIncomeItems = plan.items.filter((i) => isSpendingItem(i) && i.flow === "income")}
+                {@const planExpenseItems = plan.items.filter((i) => isSpendingItem(i) && (i.flow ?? "expense") === "expense")}
+                {@const planFundItems = plan.items.filter(isFundItem)}
 
                 <!-- Income items -->
                 {#if planIncomeItems.length > 0}
@@ -349,6 +405,54 @@
                     {/each}
                   </div>
                 {/if}
+
+                <!-- Buffer funds and savings goals -->
+                {#if planFundItems.length > 0}
+                  <div class="space-y-3 {planIncomeItems.length + planExpenseItems.length > 0 ? 'pt-1' : ''}">
+                    <p class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-sky-400">
+                      <span class="h-1 w-1 rounded-full bg-sky-400"></span>Funds & goals
+                    </p>
+                    {#each planFundItems as item (item.id)}
+                      {@const target = item.targetAmount ?? 0}
+                      {@const pct = target > 0 ? Math.min((item.savedAmount / target) * 100, 100) : 0}
+                      {@const full = target > 0 && item.savedAmount >= target}
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-2 text-sm">
+                          <span class="min-w-0 truncate text-slate-300">
+                            {item.name}
+                            <span class="ml-1 text-xs text-slate-500">
+                              {item.kind === "goal" ? `goal · by ${item.targetDate ? formatTargetMonth(item.targetDate) : "?"}` : "buffer"}
+                            </span>
+                          </span>
+                          <div class="flex items-baseline gap-2 shrink-0">
+                            <span class="text-slate-400">
+                              {formatCurrency(item.savedAmount)}
+                              <span class="text-slate-600">/</span>
+                              {formatCurrency(target)}
+                            </span>
+                            {#if full}
+                              <span class="text-xs text-emerald-400">{item.kind === "goal" ? "saved" : "full"}</span>
+                            {:else}
+                              <span class="text-xs text-sky-300">+{formatCurrency(item.setAside)} / mo</span>
+                            {/if}
+                            <button
+                              onclick={() => openSavedDialog(plan, item)}
+                              class="text-xs text-slate-500 underline underline-offset-2 hover:text-slate-200"
+                            >
+                              Update
+                            </button>
+                          </div>
+                        </div>
+                        <div class="h-1.5 w-full rounded-full bg-[#1c2030]">
+                          <div
+                            class="h-1.5 rounded-full transition-all {full ? 'bg-emerald-500' : item.kind === 'goal' ? 'bg-violet-400' : 'bg-sky-400'}"
+                            style="width: {pct}%"
+                          ></div>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
               {/if}
             </div>
           {/each}
@@ -403,5 +507,44 @@
         {modalSubmitting ? (editingPlan ? "Saving…" : "Creating…") : (editingPlan ? "Save changes" : "Create budget")}
       </Button>
     </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+
+<!-- Update the amount saved in a buffer fund or savings goal -->
+<Dialog.Root bind:open={savedDialogOpen}>
+  <Dialog.Content class="max-w-sm">
+    <Dialog.Header>
+      <Dialog.Title>Update {savedItem?.name ?? ""}</Dialog.Title>
+      <Dialog.Description>
+        {#if savedItem?.kind === "buffer"}
+          How much is in this fund now? Lower it when you use some of it, raise it when you put money in.
+        {:else}
+          How much have you put aside for this so far?
+        {/if}
+      </Dialog.Description>
+    </Dialog.Header>
+    <form
+      class="space-y-3"
+      onsubmit={(event) => {
+        event.preventDefault();
+        saveSavedAmount();
+      }}
+    >
+      <label class="block space-y-1.5 text-sm text-slate-300">
+        Saved so far
+        <Input bind:value={savedValue} type="number" min="0" step="0.01" />
+      </label>
+      {#if savedItem?.targetAmount}
+        <p class="text-xs text-slate-500">Target: {formatCurrency(savedItem.targetAmount)}</p>
+      {/if}
+      {#if savedError}
+        <p class="text-sm text-rose-400">{savedError}</p>
+      {/if}
+      <Dialog.Footer>
+        <Button type="button" variant="outline" onclick={() => (savedDialogOpen = false)}>Cancel</Button>
+        <Button type="submit" disabled={savedSaving}>{savedSaving ? "Saving…" : "Save"}</Button>
+      </Dialog.Footer>
+    </form>
   </Dialog.Content>
 </Dialog.Root>

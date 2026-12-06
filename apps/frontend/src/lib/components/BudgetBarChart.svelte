@@ -4,7 +4,7 @@
   import { Card, CardContent, CardHeader, CardTitle } from "$lib/components/ui/card";
   import type { CostItem, Period } from "$lib/utils/budget";
   import type { BudgetPlan } from "@finance-app/shared-types";
-  import { toMonthly, spentForItem } from "$lib/utils/budget";
+  import { toMonthly, spentForItem, isSpendingItem } from "$lib/utils/budget";
   import { formatCurrency } from "$lib/utils/format";
 
   let {
@@ -18,7 +18,7 @@
   const rows = $derived.by(() => {
     if (!selectedPlan) return [];
     return selectedPlan.items
-      .filter((i) => (i.flow ?? "expense") === "expense")
+      .filter((i) => isSpendingItem(i) && (i.flow ?? "expense") === "expense")
       .map((i) => {
         const budget = toMonthly(i.amount, i.period as Period);
         const spent = spentForItem(i, costs);

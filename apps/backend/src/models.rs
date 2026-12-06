@@ -73,6 +73,40 @@ impl FinanceFrequency {
     }
 }
 
+/// What a budget plan line is for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum BudgetItemKind {
+    /// A spending limit or an expected income, tracked against the month's transactions.
+    #[default]
+    Spending,
+    /// A fund for small unplanned costs (a broken chair): a monthly contribution until it is full.
+    Buffer,
+    /// Saving for a planned purchase by a target month: the monthly amount is computed.
+    Goal,
+}
+
+impl BudgetItemKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Spending => "spending",
+            Self::Buffer => "buffer",
+            Self::Goal => "goal",
+        }
+    }
+
+    pub fn from_db(value: &str) -> AppResult<Self> {
+        match value {
+            "spending" => Ok(Self::Spending),
+            "buffer" => Ok(Self::Buffer),
+            "goal" => Ok(Self::Goal),
+            other => Err(AppError::internal(format!(
+                "unexpected budget item kind in database: {other}"
+            ))),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum BudgetPeriod {
@@ -638,9 +672,24 @@ pub struct BudgetPlanItem {
     pub category_name: Option<String>,
     pub sub_category_id: Option<String>,
     pub sub_category_name: Option<String>,
+    /// Spending: the limit (or expected income) per period. Buffer: the monthly contribution.
+    /// Goal: not used (see `set_aside`).
     pub amount: f64,
     pub period: FinanceFrequency,
     pub flow: FinanceEntryType,
+    pub kind: BudgetItemKind,
+    /// The fund's or goal's name ("Small repairs", "MacBook Pro"); null for spending lines.
+    pub name: Option<String>,
+    /// Buffer and goal: the amount to reach.
+    pub target_amount: Option<f64>,
+    /// Buffer and goal: what is already put aside, kept up to date by the user.
+    pub saved_amount: f64,
+    /// Goal: the month to have the money by, as `YYYY-MM-DD` (the first of the month).
+    pub target_date: Option<String>,
+    /// Set by the server: what to put aside this month. Buffer: the contribution, capped at
+    /// what is missing, 0 once full. Goal: what is missing spread over the months left.
+    /// Always 0 for spending lines.
+    pub set_aside: f64,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -666,6 +715,20 @@ pub struct BudgetPlanItemInput {
     pub period: Option<FinanceFrequency>,
     #[ts(optional)]
     pub flow: Option<FinanceEntryType>,
+    /// Defaults to `spending`.
+    #[ts(optional)]
+    pub kind: Option<BudgetItemKind>,
+    #[ts(optional = nullable)]
+    pub name: Option<String>,
+    #[ts(optional = nullable)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub target_amount: Option<f64>,
+    #[ts(optional = nullable)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub saved_amount: Option<f64>,
+    /// `YYYY-MM` or `YYYY-MM-DD`; stored as the first of that month.
+    #[ts(optional = nullable)]
+    pub target_date: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, TS)]
@@ -757,6 +820,7 @@ pub fn typescript_bindings() -> String {
         TransactionSummary,
         CombinedTransactionSummary,
         PagedTransactionsResult,
+        BudgetItemKind,
         Budget,
         CreateBudgetBody,
         BudgetPlanItem,
