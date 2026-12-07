@@ -112,7 +112,12 @@ export type UpdateTransactionBody = { categoryId?: string | null, subCategoryId?
  */
 applyToSimilar?: boolean, };
 
-export type PlaidConnection = { itemId: string, institutionName: string | null, lastSyncAt: string | null, accounts: Array<BankAccount>, };
+export type PlaidConnection = { itemId: string, institutionName: string | null, lastSyncAt: string | null, accounts: Array<BankAccount>, 
+/**
+ * The bank wants the user to sign in again (Plaid ITEM_LOGIN_REQUIRED): it won't sync until
+ * they reconnect it through Link's update mode (`itemId` on /v1/plaid/link-token).
+ */
+loginRequired: boolean, };
 
 export type BankConnectionState = { connected: boolean, 
 /**
@@ -136,7 +141,12 @@ accounts: Array<BankAccount>, recentTransactions: Array<BankTransaction>,
  */
 syncErrors?: Array<string>, };
 
-export type CreateLinkTokenBody = { countryCode?: string, };
+export type CreateLinkTokenBody = { countryCode?: string, 
+/**
+ * Reconnect this bank (Link's update mode) instead of connecting a new one. Its access token
+ * stays the same, so Link's public token isn't exchanged: sync once Link succeeds.
+ */
+itemId?: string, };
 
 export type LinkTokenResponse = { linkToken: string, };
 

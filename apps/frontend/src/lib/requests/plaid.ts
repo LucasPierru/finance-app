@@ -9,8 +9,9 @@ export async function httpGetPlaidState(headers?: HeadersInit): Promise<BankConn
     : api.get('/v1/plaid/state');
 }
 
-export const httpPostPlaidLinkToken = (countryCode: string): Promise<{ linkToken: string }> =>
-  api.post('/v1/plaid/link-token', { countryCode });
+/** With `itemId`, a token to reconnect that bank (Plaid Link's update mode). */
+export const httpPostPlaidLinkToken = (countryCode: string, itemId?: string): Promise<{ linkToken: string }> =>
+  api.post('/v1/plaid/link-token', { countryCode, itemId });
 
 export const httpPostPlaidExchangePublicToken = (
   publicToken: string,

@@ -117,7 +117,15 @@
   const uncategorized = $derived<number>(current?.uncategorizedCount ?? 0);
   // Spending that isn't in any of the plan's lines.
   const everythingElse = $derived(Math.max((current?.totalExpenses ?? 0) - lines.reduce((sum, l) => sum + l.spent, 0), 0));
-  const syncErrors = $derived($bankState.syncErrors ?? []);
+  // A bank that needs a new sign-in stays flagged after a reload, not only right after a sync.
+  const syncErrors = $derived.by(() => {
+    const errors = [...($bankState.syncErrors ?? [])];
+    for (const c of $bankState.connections) {
+      const message = `${c.institutionName ?? "A bank"} needs you to sign in again. Reconnect it in Settings.`;
+      if (c.loginRequired && !errors.includes(message)) errors.push(message);
+    }
+    return errors;
+  });
   const lastSync = $derived(
     bank.lastSyncAt
       ? new Date(bank.lastSyncAt).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" })

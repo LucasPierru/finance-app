@@ -122,14 +122,24 @@
                 <p class="text-[13px] text-subtle">Last sync {formatDate(connection.lastSyncAt)}</p>
               </div>
               <div class="flex gap-2">
-                <Button variant="outline" onclick={() => syncBankData().catch(() => {})} disabled={$bankLoading}>
-                  {#if $bankLoading}<LoaderCircle class="animate-spin" /> Syncing…{:else}Sync now{/if}
-                </Button>
+                {#if connection.loginRequired}
+                  <BankConnect itemId={connection.itemId} label="Reconnect" />
+                {:else}
+                  <Button variant="outline" onclick={() => syncBankData().catch(() => {})} disabled={$bankLoading}>
+                    {#if $bankLoading}<LoaderCircle class="animate-spin" /> Syncing…{:else}Sync now{/if}
+                  </Button>
+                {/if}
                 <Button variant="destructive" onclick={() => askDisconnect(connection.itemId, connection.institutionName)} disabled={$bankLoading}>
                   Disconnect
                 </Button>
               </div>
             </div>
+            {#if connection.loginRequired}
+              <p class="flex items-start gap-2 border-b border-rule bg-signal-soft px-4 py-2.5 text-sm text-signal-text" role="alert">
+                <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-signal" aria-hidden="true"></span>
+                <span>{connection.institutionName ?? "This bank"} needs you to sign in again (a changed password or a new security step), so it isn't syncing. <strong>Reconnect</strong> keeps its history.</span>
+              </p>
+            {/if}
             {#if connection.accounts.length > 0}
               <ul>
                 {#each connection.accounts as account (account.accountId)}

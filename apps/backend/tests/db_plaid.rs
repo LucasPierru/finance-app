@@ -569,3 +569,61 @@ async fn card_and_loan_payments_are_not_counted_twice() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn a_bank_that_needs_a_new_sign_in_is_flagged_until_it_syncs_again() {
+    let Some(db) = test_db().await else {
+        eprintln!("TEST_DATABASE_URL not set: skipping database test");
+        return;
+    };
+
+    let run = uuid::Uuid::new_v4().simple().to_string();
+    let user = users::find_or_create_by_email(&db, &format!("relogin-{run}@example.com"))
+        .await
+        .unwrap();
+    let other = users::find_or_create_by_email(&db, &format!("relogin-other-{run}@example.com"))
+        .await
+        .unwrap();
+    let item_id = format!("item-{run}");
+    let accounts = vec![account(&format!("acc-{run}"))];
+    let snapshot = ItemSnapshot {
+        item_id: &item_id,
+        encrypted_access_token: encrypt_plaid_token("access-sandbox-xyz", "secret").unwrap(),
+        institution_name: Some("Test Bank"),
+        cursor: Some("cursor-1"),
+        accounts: &accounts,
+        transactions: &[],
+        removed_transaction_ids: &[],
+        prune_missing_transactions: true,
+    };
+    let login_required =
+        |state: finance_backend::models::BankConnectionState| state.connections[0].login_required;
+
+    repo::save_snapshot(&db, &user.id, &snapshot).await.unwrap();
+    assert!(!login_required(
+        repo::connection_state(&db, &user.id).await.unwrap()
+    ));
+
+    // Another user can't flag someone else's bank.
+    repo::set_login_required(&db, &other.id, &item_id)
+        .await
+        .unwrap();
+    assert!(!login_required(
+        repo::connection_state(&db, &user.id).await.unwrap()
+    ));
+
+    repo::set_login_required(&db, &user.id, &item_id)
+        .await
+        .unwrap();
+    assert!(login_required(
+        repo::connection_state(&db, &user.id).await.unwrap()
+    ));
+
+    // Once the user has signed in again, the next successful sync clears it.
+    repo::save_snapshot(&db, &user.id, &snapshot).await.unwrap();
+    assert!(!login_required(
+        repo::connection_state(&db, &user.id).await.unwrap()
+    ));
+
+    repo::disconnect(&db, &user.id, None).await.unwrap();
+}

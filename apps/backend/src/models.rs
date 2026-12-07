@@ -586,6 +586,9 @@ pub struct PlaidConnection {
     pub institution_name: Option<String>,
     pub last_sync_at: Option<String>,
     pub accounts: Vec<BankAccount>,
+    /// The bank wants the user to sign in again (Plaid ITEM_LOGIN_REQUIRED): it won't sync until
+    /// they reconnect it through Link's update mode (`itemId` on /v1/plaid/link-token).
+    pub login_required: bool,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -612,6 +615,10 @@ pub struct BankConnectionState {
 pub struct CreateLinkTokenBody {
     #[ts(optional)]
     pub country_code: Option<String>,
+    /// Reconnect this bank (Link's update mode) instead of connecting a new one. Its access token
+    /// stays the same, so Link's public token isn't exchanged: sync once Link succeeds.
+    #[ts(optional)]
+    pub item_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

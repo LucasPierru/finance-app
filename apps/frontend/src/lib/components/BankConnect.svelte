@@ -4,6 +4,10 @@
   /**
    * The bank's country and the button that opens Plaid Link. After a successful link the bank is
    * synced; errors land in `bankError`, which the page shows.
+   *
+   * With `itemId`, it reconnects that bank instead (Link's update mode, for a bank that wants the
+   * user to sign in again): no country to pick, and nothing to exchange, since the bank keeps its
+   * access token. Syncing afterwards clears its "sign in again" flag.
    */
   import { onMount } from "svelte";
   import { LoaderCircle } from "lucide-svelte";
@@ -12,7 +16,11 @@
   import { bankError, bankLoading, createPlaidLinkToken, exchangePublicToken, syncBankData } from "#lib/stores/banking.ts";
   import { errorMessage } from "#lib/stores/notifications.ts";
 
-  let { label = "Connect a bank", onconnected }: { label?: string; onconnected?: () => void } = $props();
+  let {
+    label = "Connect a bank",
+    itemId,
+    onconnected,
+  }: { label?: string; itemId?: string; onconnected?: () => void } = $props();
 
   const countries: Array<{ value: string; label: string }> = [
     { value: "CA", label: "Canada" },
@@ -58,7 +66,7 @@
 
   async function connect() {
     try {
-      const linkToken = await createPlaidLinkToken(country);
+      const linkToken = await createPlaidLinkToken(country, itemId);
       if (!(await ensurePlaidScriptLoaded()) || !window.Plaid) throw new Error("Plaid Link is not available");
       const handler = window.Plaid.create({
         token: linkToken,
@@ -68,7 +76,7 @@
               ? ((metadata as { institution?: { name?: string } }).institution?.name ?? null)
               : null;
           try {
-            await exchangePublicToken(publicToken, institutionName);
+            if (!itemId) await exchangePublicToken(publicToken, institutionName);
             await syncBankData();
             onconnected?.();
           } catch {
@@ -93,19 +101,25 @@
   }
 </script>
 
-<div class="flex flex-wrap items-end gap-3">
-  <label class="block w-full space-y-1.5 sm:w-56">
-    <span class="text-sm font-medium">Bank's country</span>
-    <Select type="single" value={country} onValueChange={changeCountry}>
-      <SelectTrigger class="w-full">{countries.find((c) => c.value === country)?.label ?? country}</SelectTrigger>
-      <SelectContent>
-        {#each countries as option (option.value)}
-          <SelectItem value={option.value} label={option.label} />
-        {/each}
-      </SelectContent>
-    </Select>
-  </label>
+{#if itemId}
   <Button onclick={connect} disabled={$bankLoading}>
     {#if $bankLoading}<LoaderCircle class="h-4 w-4 animate-spin" /> Connecting…{:else}{label}{/if}
   </Button>
-</div>
+{:else}
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="block w-full space-y-1.5 sm:w-56">
+      <span class="text-sm font-medium">Bank's country</span>
+      <Select type="single" value={country} onValueChange={changeCountry}>
+        <SelectTrigger class="w-full">{countries.find((c) => c.value === country)?.label ?? country}</SelectTrigger>
+        <SelectContent>
+          {#each countries as option (option.value)}
+            <SelectItem value={option.value} label={option.label} />
+          {/each}
+        </SelectContent>
+      </Select>
+    </label>
+    <Button onclick={connect} disabled={$bankLoading}>
+      {#if $bankLoading}<LoaderCircle class="h-4 w-4 animate-spin" /> Connecting…{:else}{label}{/if}
+    </Button>
+  </div>
+{/if}
