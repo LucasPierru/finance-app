@@ -13,6 +13,8 @@ async fn main() -> anyhow::Result<()> {
     finance_backend::config::load_dotenv()?;
 
     tracing_subscriber::fmt()
+        // Colors only in a terminal: hosted logs would show the escape codes.
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn")),
         )
@@ -20,8 +22,14 @@ async fn main() -> anyhow::Result<()> {
 
     let config = Config::from_env()?;
     let port = config.port;
+    // `finance-backend migrate` applies the pending migrations and exits (the deploy runs it
+    // before starting the new version); the server also applies them when it starts.
+    let migrate_only = match std::env::args().nth(1).as_deref() {
+        None => false,
+        Some("migrate") => true,
+        Some(other) => anyhow::bail!("unknown command `{other}` (expected nothing or `migrate`)"),
+    };
 
-    // Connections are opened lazily, so the server starts even if the database is still booting.
     let connect_options = PgConnectOptions::from_str(&config.database_url)
         .context("DATABASE_URL is not a valid PostgreSQL URL")?
         .options([("statement_timeout", "10s")]);
@@ -29,6 +37,12 @@ async fn main() -> anyhow::Result<()> {
         .max_connections(10)
         .acquire_timeout(Duration::from_secs(5))
         .connect_lazy_with(connect_options);
+
+    finance_backend::db::migrate(&db).await?;
+    if migrate_only {
+        tracing::info!("database is up to date");
+        return Ok(());
+    }
 
     let app = finance_backend::app(AppState::new(config, db)?)?;
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;

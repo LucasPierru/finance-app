@@ -1,7 +1,7 @@
 import type { PageServerLoad } from "./$types";
-import { httpGetTransactions, httpGetTransactionSummaries } from "$lib/requests/transactions";
-import { httpGetBudgetPlans } from "$lib/requests/budget";
-import { getMonthKey, getPreviousMonthKey } from "$lib/utils/date";
+import { httpGetTransactions, httpGetTransactionSummaries } from "#lib/requests/transactions.ts";
+import { httpGetBudgetPlans } from "#lib/requests/budget.ts";
+import { getMonthKey, getPreviousMonthKey } from "#lib/utils/date.ts";
 
 export const load: PageServerLoad = async ({ locals, url }) => {
   const accessToken = locals.auth.accessToken;

@@ -1,0 +1,121 @@
+name: Deploy
+
+# main  → CI → build images tagged sha-<commit> → staging (automatic)
+# v*    → production (after approval), with the images already built and tested for that commit
+# manual run → redeploy any commit main already built, to either environment (rollback)
+# See docs/DEPLOYMENT.md for the setup this needs and how to roll back.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+      commit:
+        description: Full commit SHA of a main build (Actions › Deploy › its run shows it)
+        type: string
+        required: true
+
+# One deployment at a time per ref; a newer push to main waits rather than racing.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: registry.digitalocean.com/${{ vars.DO_REGISTRY }}
+
+jobs:
+  ci:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build and push images
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+      - run: doctl registry login --expiry-seconds 1800
+      - uses: docker/setup-buildx-action@v3
+      - name: Backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/backend
+          push: true
+          tags: ${{ env.REGISTRY }}/runway-backend:sha-${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+      - name: Frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/frontend/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/runway-frontend:sha-${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+  staging:
+    name: Deploy to staging
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+      - run: scripts/deploy.sh staging "${{ github.sha }}"
+        env:
+          REGISTRY: ${{ env.REGISTRY }}
+          APP_ID: ${{ vars.DO_APP_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+
+  production:
+    name: Deploy to production
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # Required reviewers on this GitHub environment make the job wait for approval.
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+      # The tag must point at a commit main already built (and staging ran).
+      - run: scripts/deploy.sh production "${{ github.sha }}"
+        env:
+          REGISTRY: ${{ env.REGISTRY }}
+          APP_ID: ${{ vars.DO_APP_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+
+  redeploy:
+    name: Redeploy ${{ inputs.commit }} to ${{ inputs.environment }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+      # Inputs go through the environment, never into the script's text.
+      - run: scripts/deploy.sh "$ENVIRONMENT" "$COMMIT"
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          COMMIT: ${{ inputs.commit }}
+          REGISTRY: ${{ env.REGISTRY }}
+          APP_ID: ${{ vars.DO_APP_ID }}
+          APP_URL: ${{ vars.APP_URL }}

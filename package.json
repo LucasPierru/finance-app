@@ -14,6 +14,6 @@
     "db:down": "docker compose -f apps/backend/docker-compose.yml down",
     "db:logs": "docker compose -f apps/backend/docker-compose.yml logs -f postgres",
     "db:reset": "docker compose -f apps/backend/docker-compose.yml down -v && docker compose -f apps/backend/docker-compose.yml up -d postgres",
-    "db:seed-categories": "docker compose -f apps/backend/docker-compose.yml exec -T postgres psql -U postgres -d finance_app -f /docker-entrypoint-initdb.d/02-seed-categories.sql"
+    "db:migrate": "cargo run --manifest-path apps/backend/Cargo.toml -- migrate"
   }
 }

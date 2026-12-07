@@ -1,5 +1,5 @@
 import { writable } from "svelte/store";
-import { httpGetCurrentUser, httpPostAuthRequestCode, httpPostAuthVerifyCode, httpPostAuthRegister, httpPostAuthLogout } from '$lib/requests/auth';
+import { httpGetCurrentUser, httpPostAuthRequestCode, httpPostAuthVerifyCode, httpPostAuthRegister, httpPostAuthLogout } from '#lib/requests/auth.ts';
 import type { AuthUser, RegisterProfile, User } from "@finance-app/shared-types";
 
 type BackendAuthUser = User;
@@ -10,7 +10,6 @@ function normalizeAuthUser(user: BackendAuthUser): AuthUser {
     email: user.email,
     name: user.name ?? "",
     dateOfBirth: user.birthDate,
-    phoneNumber: user.phone,
   };
 }
 

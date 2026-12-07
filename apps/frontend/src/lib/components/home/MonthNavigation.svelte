@@ -2,7 +2,7 @@
 
 <script lang="ts">
   import { ChevronLeft, ChevronRight } from "lucide-svelte";
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { Card } from "../ui/card";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
@@ -49,7 +49,7 @@
     } else if (value !== undefined) {
       value = next;
     } else {
-      const params = new URLSearchParams(page.url.searchParams);
+      const params = new URLSearchParams(page.url.search);
       params.set("month", next);
       params.delete("page");
       goto(`?${params}`);

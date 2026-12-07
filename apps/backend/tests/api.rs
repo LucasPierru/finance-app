@@ -1,9 +1,9 @@
 //! End-to-end API tests: requests go through the real router (auth, rate limits, routes,
 //! services, SQL) against a real database.
 //!
-//! Runs only when `TEST_DATABASE_URL` points at a scratch database loaded with `sql/schema.sql`
-//! and `sql/seed-categories.sql` (never your real one: each run adds users with random emails and
-//! leaves them there). Otherwise every test returns early.
+//! Runs only when `TEST_DATABASE_URL` points at a scratch database, empty or not (never your real
+//! one: each run adds users with random emails and leaves them there); the migrations are applied
+//! first. Otherwise every test returns early.
 //!
 //! ```bash
 //! TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5433/finance_app_test cargo test --test api
@@ -73,6 +73,7 @@ impl Api {
             port: 0,
             database_url: url.clone(),
             frontend_origin: "http://localhost:5173".into(),
+            client_ip_header: None,
             app_name: "Test".into(),
             is_production: false,
             jwt_access_secret: "access-secret".into(),
@@ -86,6 +87,7 @@ impl Api {
             plaid_token_encryption_secret: PLAID_SECRET.into(),
         };
         let db = PgPool::connect(&url).await.unwrap();
+        finance_backend::db::migrate(&db).await.unwrap();
         let app = finance_backend::app(AppState::new(config, db.clone()).unwrap()).unwrap();
         Some(Api { app, db })
     }
@@ -206,7 +208,7 @@ impl Api {
 async fn register_verify_refresh_and_logout() {
     let Some(api) = Api::new().await else { return };
     let email = new_email();
-    let register = |email: String, birth_date: &str| json!({ "email": email, "name": "Ada", "phone": " ", "birthDate": birth_date });
+    let register = |email: String, birth_date: &str| json!({ "email": email, "name": "Ada", "birthDate": birth_date });
 
     api.call(
         "POST",
@@ -216,7 +218,7 @@ async fn register_verify_refresh_and_logout() {
     )
     .await
     .expect(400);
-    // The phone is optional (blank counts as none); the email is stored lowercase.
+    // The email is stored lowercase.
     api.call(
         "POST",
         "/v1/auth/register",
@@ -237,7 +239,7 @@ async fn register_verify_refresh_and_logout() {
     let body = res.expect(200);
     assert_eq!(body["user"]["email"], email);
     assert_eq!(body["user"]["birthDate"], "1990-02-14");
-    assert!(body["user"]["phone"].is_null(), "{body}");
+    assert!(body["user"].get("phone").is_none(), "{body}");
     let session = res.cookies.clone();
     assert!(!session["access_token"].is_empty() && !session["refresh_token"].is_empty());
     // A code works once.
@@ -302,13 +304,13 @@ async fn register_verify_refresh_and_logout() {
 async fn registering_again_does_not_change_an_existing_profile() {
     let Some(api) = Api::new().await else { return };
     let email = new_email();
-    let profile = |name: &str, phone: &str, birth_date: &str| json!({ "email": email, "name": name, "phone": phone, "birthDate": birth_date });
+    let profile = |name: &str, birth_date: &str| json!({ "email": email, "name": name, "birthDate": birth_date });
 
     api.call(
         "POST",
         "/v1/auth/register",
         None,
-        Some(profile("Ada", "555", "1990-02-14")),
+        Some(profile("Ada", "1990-02-14")),
     )
     .await
     .expect(201);
@@ -317,14 +319,13 @@ async fn registering_again_does_not_change_an_existing_profile() {
         "POST",
         "/v1/auth/register",
         None,
-        Some(profile("Mallory", "999", "2000-01-01")),
+        Some(profile("Mallory", "2000-01-01")),
     )
     .await
     .expect(201);
     let token = api.sign_in(&email).await;
     let me = api.get("/v1/auth/me", &token).await;
     assert_eq!(me["user"]["name"], "Ada");
-    assert_eq!(me["user"]["phone"], "555");
     assert_eq!(me["user"]["birthDate"], "1990-02-14");
 }
 

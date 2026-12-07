@@ -1,7 +1,7 @@
-import type { FinanceStatePayload } from "$lib/stores/finance";
-import { httpGetFinanceState, httpGetFinanceCategories } from "$lib/requests/finance";
-import { httpGetPlaidState } from "$lib/requests/plaid";
-import { normalizeInvestmentSettings } from "$lib/utils/investment-settings";
+import type { FinanceStatePayload } from "#lib/stores/finance.ts";
+import { httpGetFinanceState, httpGetFinanceCategories } from "#lib/requests/finance.ts";
+import { httpGetPlaidState } from "#lib/requests/plaid.ts";
+import { normalizeInvestmentSettings } from "#lib/utils/investment-settings.ts";
 
 type EntryFrequency = "weekly" | "biweekly" | "monthly" | "yearly";
 

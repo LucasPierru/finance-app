@@ -4,6 +4,9 @@ use std::time::Duration;
 
 use anyhow::{bail, Context};
 
+/// Shortest secret accepted in production.
+const MIN_SECRET_LENGTH: usize = 32;
+
 #[derive(Debug, Clone)]
 pub struct SmtpConfig {
     pub host: String,
@@ -26,6 +29,10 @@ pub struct Config {
     pub port: u16,
     pub database_url: String,
     pub frontend_origin: String,
+    /// Header holding the client's IP address, set by the reverse proxy in front of the backend
+    /// (`do-connecting-ip` on DigitalOcean App Platform). Only set it when every request goes
+    /// through that proxy, or clients could pick their own IP. Unset: the connection's address.
+    pub client_ip_header: Option<String>,
     pub app_name: String,
     pub is_production: bool,
     pub jwt_access_secret: String,
@@ -103,9 +110,14 @@ impl Config {
             .unwrap_or_default();
         let is_production = app_env.eq_ignore_ascii_case("production");
 
-        // A secret must be set explicitly in production; in development a fixed fallback is used.
+        // A secret must be set explicitly in production, and be long enough that a placeholder
+        // left in a deployment config stops startup; in development a fixed fallback is used.
         let secret = |name: &str, dev_fallback: &str| -> anyhow::Result<String> {
             match var(name) {
+                Some(value) if is_production && value.len() < MIN_SECRET_LENGTH => bail!(
+                    "{name} must be at least {MIN_SECRET_LENGTH} characters in production \
+                     (generate one with `openssl rand -hex 32`)"
+                ),
                 Some(value) => Ok(value),
                 None if is_production => bail!("Missing required secret in production: {name}"),
                 None => Ok(dev_fallback.to_string()),
@@ -160,6 +172,7 @@ impl Config {
                 .context("Missing required environment variable: DATABASE_URL")?,
             frontend_origin: var("FRONTEND_ORIGIN")
                 .unwrap_or_else(|| "http://localhost:5173".into()),
+            client_ip_header: var("CLIENT_IP_HEADER").map(|v| v.to_lowercase()),
             app_name: var("APP_NAME").unwrap_or_else(|| "Finance App".into()),
             is_production,
             jwt_access_secret: secret("JWT_ACCESS_SECRET", "dev-access-secret-change-me")?,

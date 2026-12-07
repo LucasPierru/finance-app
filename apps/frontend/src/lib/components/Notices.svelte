@@ -2,7 +2,7 @@
 
 <script lang="ts">
   import { X } from "lucide-svelte";
-  import { dismissNotice, notices } from "$lib/stores/notifications";
+  import { dismissNotice, notices } from "#lib/stores/notifications.ts";
 </script>
 
 <!-- Above the mobile bottom navigation bar; bottom-right on desktop. -->

@@ -1,27 +1,27 @@
 <script lang="ts">
   import type { BudgetPlan } from "@finance-app/shared-types";
   import { page } from "$app/state";
-  import MonthNavigation from "$lib/components/home/MonthNavigation.svelte";
-  import ExpenseTrendChart from "$lib/components/home/ExpenseTrendChart.svelte";
-  import ExpenseDonutSummary from "$lib/components/home/ExpenseDonutSummary.svelte";
-  import TransactionList from "$lib/components/home/TransactionList.svelte";
-  import Pagination from "$lib/components/Pagination.svelte";
-  import BudgetBarChart from "$lib/components/BudgetBarChart.svelte";
-  import BudgetDonutChart from "$lib/components/BudgetDonutChart.svelte";
-  import SegmentedControl from "$lib/components/SegmentedControl.svelte";
-  import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "$lib/components/ui/card";
-  import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "$lib/components/ui/table";
-  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "$lib/utils/finance-view";
-  import { getMonthKey, formatMonthLabelFromKey, getPreviousMonthKey } from "$lib/utils/date";
-  import { formatCurrency } from "$lib/utils/format";
+  import MonthNavigation from "#lib/components/home/MonthNavigation.svelte";
+  import ExpenseTrendChart from "#lib/components/home/ExpenseTrendChart.svelte";
+  import ExpenseDonutSummary from "#lib/components/home/ExpenseDonutSummary.svelte";
+  import TransactionList from "#lib/components/home/TransactionList.svelte";
+  import Pagination from "#lib/components/Pagination.svelte";
+  import BudgetBarChart from "#lib/components/BudgetBarChart.svelte";
+  import BudgetDonutChart from "#lib/components/BudgetDonutChart.svelte";
+  import SegmentedControl from "#lib/components/SegmentedControl.svelte";
+  import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "#lib/components/ui/card/index.ts";
+  import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#lib/components/ui/table/index.ts";
+  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "#lib/utils/finance-view.ts";
+  import { getMonthKey, formatMonthLabelFromKey, getPreviousMonthKey } from "#lib/utils/date.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
   import {
     buildSourceTransactions,
     groupTransactionsByMonth,
     buildDailyExpenseTrend,
     buildMonthSummary,
     toDisplayTransaction,
-  } from "$lib/utils/home-transactions";
-  import { buildCurrentMonthCosts, type CostItem } from "$lib/utils/budget";
+  } from "#lib/utils/home-transactions.ts";
+  import { buildCurrentMonthCosts, type CostItem } from "#lib/utils/budget.ts";
 
   type HomeTab = "overview" | "expenses" | "transactions";
 

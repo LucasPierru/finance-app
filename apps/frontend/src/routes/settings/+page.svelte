@@ -3,10 +3,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { page } from "$app/state";
-  import { costs, investmentSettings, revenues } from "$lib/stores/finance.js";
-  import { BASE_PROJECTION_FIELDS, DEFAULT_INVESTMENT_SETTINGS } from "$lib/utils/investment-settings";
-  import { errorMessage } from "$lib/stores/notifications";
-  import DeleteModal from "$lib/components/DeleteModal.svelte";
+  import { costs, investmentSettings, revenues } from "#lib/stores/finance.js";
+  import { BASE_PROJECTION_FIELDS, DEFAULT_INVESTMENT_SETTINGS } from "#lib/utils/investment-settings.ts";
+  import { errorMessage } from "#lib/stores/notifications.ts";
+  import DeleteModal from "#lib/components/DeleteModal.svelte";
   import {
     bankError,
     bankLoading,
@@ -15,16 +15,16 @@
     disconnectBank,
     exchangePublicToken,
     syncBankData,
-  } from "$lib/stores/banking";
-  import { setTheme, theme, type ThemeName } from "$lib/stores/theme";
-  import { Button } from "$lib/components/ui/button";
+  } from "#lib/stores/banking.ts";
+  import { setTheme, theme, type ThemeName } from "#lib/stores/theme.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { LoaderCircle } from "lucide-svelte";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
-  import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "$lib/components/ui/card";
-  import { formatDate } from "$lib/utils/date";
-  import { formatCurrency } from "$lib/utils/format";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
+  import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "#lib/components/ui/card/index.ts";
+  import { formatDate } from "#lib/utils/date.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
 
   function updateSettings() {
     investmentSettings.update((s) => ({ ...s }));

@@ -98,11 +98,6 @@ pub async fn request_code(state: &AppState, email: Option<String>) -> AppResult<
 pub async fn register(state: &AppState, body: RegisterBody) -> AppResult<()> {
     let email = require_valid_email(body.email)?;
     let name = super::required_text(body.name, "Name")?;
-    // Optional: no feature uses it yet, so it isn't required (data minimization).
-    let phone = body
-        .phone
-        .map(|p| p.trim().to_string())
-        .filter(|p| !p.is_empty());
     let birth_date = body.birth_date.unwrap_or_default().trim().to_string();
     if NaiveDate::parse_from_str(&birth_date, "%Y-%m-%d")
         .map(|d| d.format("%Y-%m-%d").to_string() != birth_date)
@@ -115,7 +110,6 @@ pub async fn register(state: &AppState, body: RegisterBody) -> AppResult<()> {
 
     let profile = users::Profile {
         name: &name,
-        phone: phone.as_deref(),
         birth_date: &birth_date,
     };
     let user = users::upsert_profile_by_email(&state.db, &email, profile).await?;

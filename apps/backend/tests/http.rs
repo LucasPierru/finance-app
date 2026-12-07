@@ -19,6 +19,7 @@ fn test_config() -> Config {
         // Nothing listens here: any test that reached the database would fail.
         database_url: "postgres://nobody:nothing@127.0.0.1:1/none".into(),
         frontend_origin: "http://localhost:5173".into(),
+        client_ip_header: None,
         app_name: "Test".into(),
         is_production: false,
         jwt_access_secret: "access-secret".into(),
@@ -33,7 +34,10 @@ fn test_config() -> Config {
 }
 
 fn app() -> Router {
-    let config = test_config();
+    app_with(test_config())
+}
+
+fn app_with(config: Config) -> Router {
     let db = PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(200))
         .connect_lazy(&config.database_url)
@@ -192,4 +196,27 @@ async fn cors_allows_the_frontend_with_credentials() {
         "http://localhost:5173"
     );
     assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_CREDENTIALS], "true");
+}
+
+#[tokio::test]
+async fn behind_a_proxy_each_client_ip_has_its_own_rate_limit() {
+    let app = app_with(Config {
+        client_ip_header: Some("do-connecting-ip".into()),
+        ..test_config()
+    });
+    let from = |ip: &str| {
+        Request::get("/nope")
+            .header("do-connecting-ip", ip)
+            .body(Body::empty())
+            .unwrap()
+    };
+    for _ in 0..120 {
+        let response = app.clone().oneshot(from("203.0.113.1")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    let response = app.clone().oneshot(from("203.0.113.1")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    // Another client behind the same proxy isn't affected.
+    let response = app.clone().oneshot(from("203.0.113.2")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }

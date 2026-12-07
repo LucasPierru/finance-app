@@ -1,9 +1,10 @@
 name: CI
 
+# Pull requests run it directly; pushes to main run it as the first step of deploy.yml, so every
+# deployed image has passed it (see docs/DEPLOYMENT.md).
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -30,9 +31,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      # Enables the database tests (tests/api.rs, tests/db_plaid.rs).
+      # Enables the database tests (tests/api.rs, tests/db_plaid.rs), which apply the migrations.
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/finance_app_test
-      PGPASSWORD: postgres
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
@@ -42,10 +42,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/backend
-      - name: Load the schema and default categories
-        run: |
-          psql -h localhost -U postgres -d finance_app_test -v ON_ERROR_STOP=1 -q -f sql/schema.sql
-          psql -h localhost -U postgres -d finance_app_test -v ON_ERROR_STOP=1 -q -f sql/seed-categories.sql
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       # Includes typescript_bindings_are_up_to_date: fails if `npm run gen:types` wasn't run.

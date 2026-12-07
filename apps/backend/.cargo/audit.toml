@@ -1,0 +1,9 @@
+# cargo audit exceptions. Each must say why it doesn't apply; re-check when dependencies change.
+[advisories]
+ignore = [
+    # rsa (Marvin attack) and libsqlite3-sys (SQLite CVE): only in Cargo.lock because sqlx lists
+    # its MySQL and SQLite drivers there. Neither is compiled: `cargo tree -i rsa -e all` and
+    # `cargo tree -i libsqlite3-sys -e all` print nothing (only the "postgres" feature is on).
+    "RUSTSEC-2023-0071",
+    "RUSTSEC-2026-0459",
+]

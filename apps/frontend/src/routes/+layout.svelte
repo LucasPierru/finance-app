@@ -6,17 +6,17 @@
   import { get } from "svelte/store";
   import type { Snippet } from "svelte";
   import "../app.css";
-  import AppSidebar from "$lib/components/AppSidebar.svelte";
-  import BottomNavigationBar from "$lib/components/BottomNavigationBar.svelte";
-  import FloatingActionButton from "$lib/components/FloatingActionButton.svelte";
-  import { initializeAuth } from "$lib/stores/auth";
-  import { initializeTheme } from "$lib/stores/theme";
-  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "$lib/utils/finance-view";
-  import { bankState as bankingStore, bankLoading, syncBankData } from "$lib/stores/banking";
-  import { createTransactionRequest } from "$lib/stores/ui";
-  import { hydrateFinanceState } from "$lib/stores/finance";
-  import PullToRefresh from "$lib/components/PullToRefresh.svelte";
-  import Notices from "$lib/components/Notices.svelte";
+  import AppSidebar from "#lib/components/AppSidebar.svelte";
+  import BottomNavigationBar from "#lib/components/BottomNavigationBar.svelte";
+  import FloatingActionButton from "#lib/components/FloatingActionButton.svelte";
+  import { initializeAuth } from "#lib/stores/auth.ts";
+  import { initializeTheme } from "#lib/stores/theme.ts";
+  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "#lib/utils/finance-view.ts";
+  import { bankState as bankingStore, bankLoading, syncBankData } from "#lib/stores/banking.ts";
+  import { createTransactionRequest } from "#lib/stores/ui.ts";
+  import { hydrateFinanceState } from "#lib/stores/finance.ts";
+  import PullToRefresh from "#lib/components/PullToRefresh.svelte";
+  import Notices from "#lib/components/Notices.svelte";
 
   const SYNC_THROTTLE_MS = 60 * 60 * 1000;
 

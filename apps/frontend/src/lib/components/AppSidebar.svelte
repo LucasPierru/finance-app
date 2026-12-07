@@ -4,12 +4,12 @@
   import { page } from "$app/state";
   import { LayoutDashboard, TrendingUp, LineChart, ArrowLeftRight, Settings, PiggyBank } from "lucide-svelte";
   import { goto } from "$app/navigation";
-  import { authState, logout } from "$lib/stores/auth";
-  import { Button } from "$lib/components/ui/button";
-  import { Label } from "$lib/components/ui/label";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
-  import { setTheme, theme, type ThemeName } from "$lib/stores/theme";
-  import { formatCurrency } from "$lib/utils/format";
+  import { authState, logout } from "#lib/stores/auth.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
+  import { setTheme, theme, type ThemeName } from "#lib/stores/theme.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
 
   let { monthlySurplus }: { monthlySurplus: number } = $props();
 

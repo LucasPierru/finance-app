@@ -1,5 +1,5 @@
 import type { PageServerLoad } from "./$types";
-import { httpGetTransactions, httpGetTransactionSummary } from "$lib/requests/transactions";
+import { httpGetTransactions, httpGetTransactionSummary } from "#lib/requests/transactions.ts";
 
 function currentMonthKey(): string {
   const now = new Date();

@@ -2,16 +2,15 @@
 
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { Button } from "$lib/components/ui/button";
-  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "$lib/components/ui/card";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { authState, requestRegistrationCode, verifyRegistrationCode } from "$lib/stores/auth";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#lib/components/ui/card/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { authState, requestRegistrationCode, verifyRegistrationCode } from "#lib/stores/auth.ts";
 
   let email = $state("");
   let name = $state("");
   let dateOfBirth = $state("");
-  let phoneNumber = $state("");
   let code = $state("");
   let codeRequested = $state(false);
 
@@ -20,7 +19,6 @@
       email,
       name,
       dateOfBirth,
-      phoneNumber,
     });
     codeRequested = true;
   }
@@ -31,7 +29,6 @@
         email,
         name,
         dateOfBirth,
-        phoneNumber,
       },
       code,
     );
@@ -57,15 +54,9 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div>
-          <Label for="register-email" class="mb-2 block">Email</Label>
-          <Input id="register-email" type="email" bind:value={email} placeholder="you@example.com" />
-        </div>
-        <div>
-          <Label for="register-phone" class="mb-2 block">Phone <span class="text-slate-500">(optional)</span></Label>
-          <Input id="register-phone" type="tel" bind:value={phoneNumber} placeholder="+1 555 123 4567" />
-        </div>
+      <div>
+        <Label for="register-email" class="mb-2 block">Email</Label>
+        <Input id="register-email" type="email" bind:value={email} placeholder="you@example.com" />
       </div>
 
       {#if codeRequested}

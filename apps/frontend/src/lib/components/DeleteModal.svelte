@@ -3,9 +3,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Trash2 } from "lucide-svelte";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import * as Drawer from "$lib/components/ui/drawer";
-  import { Button } from "$lib/components/ui/button";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import * as Drawer from "#lib/components/ui/drawer/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
 
   let {
     open = $bindable(false),

@@ -1,7 +1,7 @@
 import { error } from "@sveltejs/kit";
 import type { PageServerLoad } from "./$types";
-import { httpGetBudgetPlans } from "$lib/requests/budget";
-import { httpGetFinanceCategories } from "$lib/requests/finance";
+import { httpGetBudgetPlans } from "#lib/requests/budget.ts";
+import { httpGetFinanceCategories } from "#lib/requests/finance.ts";
 
 export const load: PageServerLoad = async ({ locals, params }) => {
   const accessToken = locals.auth.accessToken;

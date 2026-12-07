@@ -8,15 +8,15 @@
     effectiveTotalRevenue,
     effectiveTotalCosts,
     calculateProjection,
-  } from "$lib/stores/finance.js";
-  import type { ProjectionPoint } from "$lib/stores/finance.js";
-  import { theme } from "$lib/stores/theme";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
-  import { cssHsl } from "$lib/utils/chart";
-  import { formatCurrency } from "$lib/utils/format";
-  import { planMonthlyExpenses, planMonthlyIncome } from "$lib/utils/budget";
+  } from "#lib/stores/finance.js";
+  import type { ProjectionPoint } from "#lib/stores/finance.js";
+  import { theme } from "#lib/stores/theme.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
+  import { cssHsl } from "#lib/utils/chart.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
+  import { planMonthlyExpenses, planMonthlyIncome } from "#lib/utils/budget.ts";
   import type { BudgetPlan } from "@finance-app/shared-types";
   import { Flame, AlertTriangle, Calculator } from "lucide-svelte";
 

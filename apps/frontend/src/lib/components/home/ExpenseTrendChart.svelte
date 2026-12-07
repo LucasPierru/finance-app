@@ -3,9 +3,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Chart, registerables, type Chart as ChartInstance, type ChartDataset } from "chart.js";
-  import { theme } from "$lib/stores/theme";
-  import { cssHsl } from "$lib/utils/chart";
-  import { formatCurrency } from "$lib/utils/format";
+  import { theme } from "#lib/stores/theme.ts";
+  import { cssHsl } from "#lib/utils/chart.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
 
   Chart.register(...registerables);
 

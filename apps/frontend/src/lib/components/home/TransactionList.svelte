@@ -1,9 +1,9 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "$lib/components/ui/card";
-  import Pagination from "$lib/components/Pagination.svelte";
-  import { formatCurrency } from "$lib/utils/format";
+  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#lib/components/ui/card/index.ts";
+  import Pagination from "#lib/components/Pagination.svelte";
+  import { formatCurrency } from "#lib/utils/format.ts";
 
   export interface DisplayTransaction {
     id: string;

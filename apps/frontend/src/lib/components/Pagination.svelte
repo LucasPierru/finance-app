@@ -3,7 +3,7 @@
 <script lang="ts">
   import { page as pageState } from "$app/state";
   import { goto } from "$app/navigation";
-  import { Button } from "$lib/components/ui/button";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { ChevronLeft, ChevronRight } from "lucide-svelte";
 
   let {
@@ -23,7 +23,7 @@
     if (onchange) {
       onchange(p);
     } else {
-      const params = new URLSearchParams(pageState.url.searchParams);
+      const params = new URLSearchParams(pageState.url.search);
       params.set("page", String(p));
       goto(`?${params}`);
     }

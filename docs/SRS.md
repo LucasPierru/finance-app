@@ -1,10 +1,10 @@
-# Software Requirements Specification: Finance App
+# Software Requirements Specification: Runway
 
 | | |
 |---|---|
-| **Product** | Finance App (working name) |
+| **Product** | Runway (working name, chosen 2026-12-06) |
 | **Document** | Software Requirements Specification (SRS) |
-| **Version** | 1.0 |
+| **Version** | 1.1 |
 | **Date** | 2026-12-06 |
 | **Status** | Draft for review |
 
@@ -13,6 +13,7 @@
 | Date | Version | Description | Author |
 |---|---|---|---|
 | 2026-12-06 | 1.0 | First version: describes what exists after the Rust rewrite (`cd61b96`), the product vision, proposed features, wireframes and a release plan. | Lucas Pierru (with Claude) |
+| 2026-12-06 | 1.1 | Decisions on open questions 1 to 6: public R1, paid subscription, working name Runway, DigitalOcean (Toronto), phone number removed, balances only for investment accounts. Adds subscription and billing (FIN-UC-26, FIN-FR-80 to FIN-FR-86, FIN-NFR-38, FIN-DC-09). French interface becomes a Must. Database migrations and the deployment pipeline (`docs/DEPLOYMENT.md`). | Lucas Pierru (with Claude) |
 
 ## How to read this document
 
@@ -53,23 +54,25 @@ When a requirement ships, update its status here in the same commit. This keeps 
 
 ### 1.1 Purpose
 
-This document specifies, completely and verifiably, the behaviour of Finance App: a personal finance web application that imports a person's bank data, helps them budget, and projects their long-term wealth. It describes the use cases, the actors, the functional and non-functional requirements, the design constraints and the interfaces. It is the shared reference for deciding what to build next and for checking that what was built is right.
+This document specifies, completely and verifiably, the behaviour of Runway: a personal finance web application that imports a person's bank data, helps them budget, and projects their long-term wealth. It describes the use cases, the actors, the functional and non-functional requirements, the design constraints and the interfaces. It is the shared reference for deciding what to build next and for checking that what was built is right.
 
 ### 1.2 Scope
 
-Finance App is a web application, usable on desktop and mobile browsers, for one person managing their own money. It:
+Runway is a web application, usable on desktop and mobile browsers, for one person managing their own money. It:
 
 - **imports** bank accounts, balances and transactions through Plaid, or works from entries the user types;
 - **categorizes** transactions and leaves out transfers between the user's own accounts;
 - **budgets** with named plans compared against real spending each month;
 - **projects** savings and investment growth over the years, up to a financial-independence target.
 
+It is sold as a **subscription**, to the public, in Canada.
+
 It does **not** move money, give investment advice, file taxes, or serve businesses (see the non-goals in [1.3](#13-product-vision)).
 
 ```mermaid
 flowchart LR
     user(["User<br/>(desktop or mobile browser)"])
-    subgraph system["Finance App"]
+    subgraph system["Runway"]
         fe["Frontend<br/>SvelteKit"]
         be["Backend API<br/>Rust (axum)"]
         db[("PostgreSQL")]
@@ -79,6 +82,7 @@ flowchart LR
     plaid["Plaid<br/>(bank data aggregator)"]
     banks["Banks and card issuers"]
     smtp["Email provider<br/>(SMTP)"]
+    stripe["Stripe<br/>(subscription payments)"]
     user -->|HTTPS| fe
     user -.->|"Plaid Link: bank sign-in"| plaid
     be -->|"link token, token exchange,<br/>transactions sync, balances"| plaid
@@ -86,18 +90,22 @@ flowchart LR
     plaid --- banks
     be -->|"sign-in codes,<br/>notifications (planned)"| smtp
     smtp -.-> user
+    user -.->|"Checkout, customer portal"| stripe
+    be -->|"customers, sessions"| stripe
+    stripe -->|"webhooks"| be
 ```
 *Figure 1: Context diagram. Dotted arrows are interactions that don't go through the backend, or are planned.*
 
 - **User:** signs in, connects banks, reviews and categorizes transactions, manages budgets, goals and projection settings.
 - **Plaid:** authenticates the user at their bank (in Plaid Link, never in the app) and returns accounts, balances and transactions. The backend keeps only an encrypted access token per connected bank.
 - **Email provider:** delivers sign-in codes, and later notifications. Without SMTP settings, codes are printed to the backend console (development only).
+- **Stripe:** takes subscription payments on its own pages (Checkout, customer portal) and tells the backend about subscription changes through webhooks. Card numbers never reach the app.
 
 ### 1.3 Product vision
 
 > **Know where your money went, decide where it should go, and see where it will take you.**
 
-Most budgeting apps answer only one of three questions. Trackers show the past. Spreadsheets plan the future but go stale because nobody types every purchase. Retirement calculators ignore what you actually spend. Finance App connects the three in one loop, built on real bank data:
+Most budgeting apps answer only one of three questions. Trackers show the past. Spreadsheets plan the future but go stale because nobody types every purchase. Retirement calculators ignore what you actually spend. Runway connects the three in one loop, built on real bank data:
 
 ```mermaid
 flowchart LR
@@ -136,22 +144,25 @@ flowchart LR
 | FIN-REF-01 | `README.md` and `CLAUDE.md` in this repository: setup, commands, architecture and conventions. |
 | FIN-REF-02 | `apps/backend/AUDIT.md`: security and quality audit of the backend (items 1 to 15). |
 | FIN-REF-03 | `apps/backend/src/models.rs`: the API contract; `packages/shared-types/src/index.ts` is generated from it. |
-| FIN-REF-04 | `apps/backend/sql/schema.sql`: the database schema. |
+| FIN-REF-04 | `apps/backend/migrations/`: the database schema, as numbered migrations. |
 | FIN-REF-05 | Plaid API documentation: Link, `/transactions/sync`, `/accounts/balance/get`, `/item/remove`, webhooks, Link update mode. |
 | FIN-REF-06 | ISO/IEC 25010, Systems and software Quality Requirements and Evaluation (SQuaRE): product quality model. |
 | FIN-REF-07 | Act respecting the protection of personal information in the private sector (Québec, as amended by Law 25) and PIPEDA (Canada). |
 | FIN-REF-08 | WCAG 2.1, OWASP ASVS 4.0. |
 | FIN-REF-09 | Document SRS – Programme Pas+, version 2.1 (ÉTS, MGL801, 2025): the structure this document follows. |
+| FIN-REF-10 | `docs/DEPLOYMENT.md`: environments, CI/CD, deployment, rollback and first-time hosting setup. |
+| FIN-REF-11 | Stripe documentation: Checkout, Billing (subscriptions, trials, Smart Retries), customer portal, webhooks, Stripe Tax. |
 
 ### 1.5 Assumptions and dependencies
 
 | ID | Assumption or dependency |
 |---|---|
 | FIN-AD-01 | The user's banks are supported by Plaid in Canada or the United States. |
-| FIN-AD-02 | Plaid production access is granted, and its per-connected-bank cost is acceptable for the planned number of users (see [open questions](#12-open-questions)). |
+| FIN-AD-02 | Plaid production access is granted, and the subscription price covers its monthly cost per connected bank for a typical user (3 or 4 banks). |
 | FIN-AD-03 | An email provider delivers sign-in codes within one minute. |
 | FIN-AD-04 | Each user works in a single currency (CAD or USD) in R1 and R2. |
-| FIN-AD-05 | Hosting is available in a Canadian region, with managed PostgreSQL backups. |
+| FIN-AD-05 | Hosting is DigitalOcean in the Toronto region: App Platform for the frontend and backend, Managed PostgreSQL 16 with automatic backups. |
+| FIN-AD-06 | Stripe is available for a Canadian business, and computes GST/HST and QST with Stripe Tax. |
 
 ### 1.6 Definitions
 
@@ -170,6 +181,7 @@ flowchart LR
 | **Net worth** | Assets (account balances, manual assets) minus liabilities (credit cards, loans). |
 | **FI target** | The amount at which investment returns could cover expenses. A common rule of thumb is 25 times yearly expenses (the "4% rule"). |
 | **Real value** | An amount adjusted for inflation, in today's dollars. |
+| **Subscription status** | Where the user's subscription is in Stripe: `trialing`, `active`, `past_due` (a payment failed and is being retried), `canceled` or none. |
 
 ---
 
@@ -190,12 +202,15 @@ flowchart LR
     UC03(["UC-03 Sign out"])
     UC04(["UC-04 Delete account"])
     UC05(["UC-05 Export my data"])
+    UC26(["UC-26 Subscribe and manage<br/>my subscription"])
+    S["Stripe"]
     V --- UC01
     UC01 --- M
-    U --- UC02 & UC03 & UC04 & UC05
+    U --- UC02 & UC03 & UC04 & UC05 & UC26
     UC04 --- P
+    UC04 & UC26 --- S
     classDef planned stroke-dasharray: 5 5
-    class UC02,UC04,UC05 planned
+    class UC02,UC04,UC05,UC26 planned
 ```
 *Figure 3: Account and privacy use cases.*
 
@@ -206,6 +221,7 @@ flowchart LR
 | FIN-UC-03 | **Sign out.** The session ends on this device. | ✅ |
 | FIN-UC-04 | **Delete account.** The user permanently deletes their account, bank connections and data. | 🔲 |
 | FIN-UC-05 | **Export my data.** The user downloads all their data in standard formats. | 🔲 |
+| FIN-UC-26 | **Subscribe and manage my subscription.** The user starts a free trial, subscribes monthly or yearly, changes their plan or card, sees their invoices and cancels. | 🔲 |
 
 ### 2.2 Track
 
@@ -322,6 +338,7 @@ flowchart LR
 | FIN-AC-03 | Plaid | External service that connects to banks and returns accounts, balances and transactions. Sends webhooks (planned). |
 | FIN-AC-04 | Email provider | External SMTP service that delivers sign-in codes and notifications. |
 | FIN-AC-05 | Scheduler | The backend's own timer that starts background work: daily syncs, notifications, monthly review preparation (planned). |
+| FIN-AC-07 | Stripe | External payment service: takes subscription payments, retries failed ones, hosts the customer portal and sends webhooks. |
 | FIN-AC-06 | Operator | The person who runs the service: deploys, monitors, restores backups and answers privacy requests. Has no special screen in the app; works through the server and database. |
 
 *Table 1: Actors.*
@@ -377,6 +394,9 @@ flowchart LR
 **FIN-US-15:** As a user, I want to delete my account, so that the app no longer holds my financial data.
 *Acceptance criteria:* After I confirm with a code, every session ends, my banks are disconnected at Plaid, and my data is gone from the database at once and from backups within 30 days.
 
+**FIN-US-17:** As a new user, I want to try the app before paying, so that I know it works with my banks.
+*Acceptance criteria:* I can use every feature during the trial without entering a card. Before the trial ends I'm told by email and in the app. Subscribing takes me to a payment page and back in under a minute, and I can cancel at any time from Settings.
+
 **FIN-US-16:** As a user whose bank isn't supported, I want the app to work with manual entries, so that I still get budgets and projections.
 *Acceptance criteria:* Every page works with recurring entries and manual transactions alone, and says so when bank data would add more.
 
@@ -386,7 +406,7 @@ flowchart LR
 
 | ID | Requirement | Priority | Release | Status |
 |---|---|---|---|---|
-| FIN-FR-01 | The system shall let a visitor create an account with an email address, a name and a date of birth. The email is stored in lower case and must be unique. A phone number is optional. | Must | R1 | ✅ |
+| FIN-FR-01 | The system shall let a visitor create an account with an email address, a name and a date of birth. The email is stored in lower case and must be unique. No phone number is collected. | Must | R1 | ✅ |
 | FIN-FR-02 | The system shall sign users in without a password: it emails a 6-digit code that is valid for 10 minutes and can be used once. | Must | R1 | ✅ |
 | FIN-FR-03 | After sign-in, the system shall keep the session with a 15-minute access token and a 30-day refresh token. The refresh token is replaced on every use, and a used one is rejected. | Must | R1 | ✅ |
 | FIN-FR-04 | Signing out shall revoke the refresh token and clear the session cookies, even when the token is already invalid. | Must | R1 | ✅ |
@@ -474,8 +494,20 @@ flowchart LR
 | FIN-FR-71 | Every destructive action (clearing entries, deleting a plan, disconnecting a bank, deleting the account) shall ask for confirmation and say what will be deleted. | Must | R1 | ✅ For every destructive action that exists; account deletion (FIN-FR-06) is planned. |
 | FIN-FR-72 | When a change can't be saved, the user shall be told, and the screen shall show the saved state again. | Must | R1 | ✅ |
 | FIN-FR-73 | Amounts shall be shown in their account's currency; totals that mix currencies shall be flagged. | Could | R3 | 🔲 |
-| FIN-FR-74 | The interface shall be available in French and English. | Could | R3 | 🔲 |
+| FIN-FR-74 | The interface shall be available in French and English. French is required to sell the app in Québec (Charter of the French language, section 9). | Must | R1 | 🔲 |
 | FIN-FR-75 | The app shall be installable on a phone's home screen (PWA) and show the last loaded data when offline. | Could | R3 | 🔲 |
+
+#### 4.2.8 Subscription and billing
+
+| ID | Requirement | Priority | Release | Status |
+|---|---|---|---|---|
+| FIN-FR-80 | A new account shall start a free trial with every feature, without a payment card. The trial length is open question 7 (14 days proposed). | Must | R1 | 🔲 |
+| FIN-FR-81 | The user shall be able to subscribe monthly or yearly, in CAD, through Stripe Checkout. Prices are shown with sales taxes (GST/HST and QST), computed by Stripe Tax from the user's province. | Must | R1 | 🔲 |
+| FIN-FR-82 | The backend shall keep each user's subscription status from Stripe's webhooks (signature checked, each event applied once, out-of-order events handled), and never from what the browser reports. | Must | R1 | 🔲 |
+| FIN-FR-83 | Access shall follow the status. **Trialing or active:** everything. **Past due:** everything, with a banner asking to update the card while Stripe retries the payment. **Trial ended or canceled:** read-only: the user can still view, export (FIN-FR-07) and delete (FIN-FR-06) their data, but bank syncing stops. After 30 days without a subscription, the user's banks are disconnected at Plaid, after an email warning 7 days before. | Must | R1 | 🔲 |
+| FIN-FR-84 | Settings shall show the plan, the status, the next payment date and amount, and open the Stripe customer portal to change plan or card, see invoices and cancel. Cancelling takes effect at the end of the paid period. | Must | R1 | 🔲 |
+| FIN-FR-85 | The user shall be emailed 3 days before the trial ends, when a payment fails, and when the subscription ends. | Should | R1 | 🔲 |
+| FIN-FR-86 | Deleting the account (FIN-FR-06) shall cancel the subscription at Stripe immediately, without a refund of the current period unless the law requires one. | Must | R1 | 🔲 |
 
 ### 4.3 Non-functional requirements
 
@@ -519,14 +551,15 @@ flowchart LR
 | FIN-NFR-19 | Every data access shall be limited to the signed-in user, and automated tests shall check that a user can't read or change another user's data. | R1 | ✅ |
 | FIN-NFR-20 | Each IP address shall be limited to 120 requests per minute, and request bodies to 100 KB. | R1 | ✅ |
 | FIN-NFR-21 | Production shall use HTTPS only, with HSTS and security headers (Content-Security-Policy, `X-Content-Type-Options`, `frame-ancestors 'none'`, `Referrer-Policy`). | R1 | 🔲 |
-| FIN-NFR-22 | Every CI run shall scan dependencies for known vulnerabilities (`cargo audit`, `npm audit`); a release shall have no known high-severity vulnerability. | R1 | 🔲 |
+| FIN-NFR-38 | Payment card details shall be entered only on Stripe's pages, never sent to or stored by the app (PCI DSS SAQ A). The app stores only Stripe's customer and subscription IDs. | R1 | 🔲 |
+| FIN-NFR-22 | Every CI run shall scan dependencies for known vulnerabilities (`cargo audit`, `npm audit`); a release shall have no known high-severity vulnerability. | R1 | ✅ `audit.yml` runs both on every pull request, on `main` and weekly. The SvelteKit 2 advisories were fixed by moving to SvelteKit 3. |
 
 #### 4.3.5 Privacy and compliance
 
 | ID | Requirement | Release | Status |
 |---|---|---|---|
 | FIN-NFR-23 | The system shall comply with Québec's Law 25 and with PIPEDA: published privacy policy, explicit consent before connecting a bank, a designated person in charge of personal information, a register of confidentiality incidents, and data export and deletion on request. | R1 | 🔲 |
-| FIN-NFR-24 | The system shall collect only what a feature needs, show no ads, sell no data and load no third-party tracking scripts. | R1 | 🟡 Phone is optional but still collected without a use (open question 5). |
+| FIN-NFR-24 | The system shall collect only what a feature needs, show no ads, sell no data and load no third-party tracking scripts. Stripe's scripts load only on its own pages. | R1 | ✅ The phone number was removed (migration 0003). |
 | FIN-NFR-25 | Logs shall never contain tokens, codes, secrets or transaction details; internal errors return a generic message. | R1 | ✅ |
 | FIN-NFR-26 | Personal data shall be hosted in Canada. A privacy impact assessment shall be completed before personal information is communicated outside Québec (Plaid processes data in the United States). | R1 | 🔲 |
 | FIN-NFR-27 | A deleted account's data shall be erased from the database immediately and from backups within 30 days. | R1 | 🔲 |
@@ -545,7 +578,7 @@ flowchart LR
 | FIN-NFR-30 | The API contract shall be defined once in `models.rs`; the TypeScript types are generated from it, and a test fails when they're out of date. | R1 | ✅ |
 | FIN-NFR-31 | The backend shall pass `cargo clippy -D warnings` with no `unwrap`, `expect` or `unsafe` outside tests, and the frontend shall pass `svelte-check` with 0 errors. | R1 | ✅ |
 | FIN-NFR-32 | Every endpoint shall be covered by an end-to-end test against a scratch database, run by CI on every push; backend line coverage shall be at least 70%. | R1 | 🟡 `tests/api.rs` covers every endpoint and CI runs it on every push; coverage isn't measured yet. |
-| FIN-NFR-33 | `schema.sql` shall stay the source of truth for the database; every change ships with the `ALTER` statements needed for existing databases. | R1 | ✅ |
+| FIN-NFR-33 | Every database change shall be a numbered migration in `apps/backend/migrations/`, applied automatically before each deployment and recorded in the database. A migration that has run is never edited, and migrations stay compatible with the previous release so it can be rolled back to. | R1 | ✅ |
 
 #### 4.3.8 Portability
 
@@ -553,7 +586,7 @@ flowchart LR
 |---|---|---|---|
 | FIN-NFR-34 | The app shall work on the latest two versions of Chrome, Edge, Firefox and Safari, on iOS Safari 16 or later and on Android Chrome. | R1 | 🟡 Not tested systematically. |
 | FIN-NFR-35 | Exports shall be CSV (UTF-8 with a byte-order mark for Excel, RFC 4180, ISO 8601 dates, dot as decimal separator) and JSON. | R1 | 🔲 |
-| FIN-NFR-36 | The backend shall deploy as one binary or container image, needing only PostgreSQL 16. | R1 | 🟡 Single binary; no container image yet. |
+| FIN-NFR-36 | The backend and frontend shall each deploy as a container image, needing only PostgreSQL 16. A push to `main` shall deploy to staging automatically, and production shall run the same images after approval, with a one-step rollback. | R1 | 🟡 Images, migrations and the pipeline exist (`docs/DEPLOYMENT.md`); the DigitalOcean environments aren't set up yet. |
 
 #### 4.3.9 Capacity and scalability
 
@@ -580,14 +613,15 @@ flowchart LR
 
 | ID | Constraint |
 |---|---|
-| FIN-DC-01 | **Frontend:** SvelteKit 2 and Svelte 5, Vite, Tailwind CSS 4, shadcn-svelte (bits-ui) and chart.js. Pages load their data on the server, in `+page.server.ts`. |
+| FIN-DC-01 | **Frontend:** SvelteKit 3 and Svelte 5, Vite 8, Tailwind CSS 4, shadcn-svelte (bits-ui) and chart.js. Pages load their data on the server, in `+page.server.ts`. |
 | FIN-DC-02 | **Backend:** Rust with axum, sqlx (queries checked at run time) and tokio, organized as one deployable service with internal modules, not microservices. Background jobs run as tasks inside the backend; there is no message broker. This suits a single developer and can be split later if needed. |
 | FIN-DC-03 | **Data:** PostgreSQL 16 is the only data store. Money is stored as `NUMERIC(14,2)`, never as floating point, and dates as `DATE`. No Redis or NoSQL store. |
 | FIN-DC-04 | **API:** REST and JSON, versioned under `/v1`. Errors are always `{ "message": ... }`. The contract lives in `models.rs`. |
 | FIN-DC-05 | **Bank data** comes only through Plaid's read-only products (Transactions, Balance). The app never moves money or sees bank credentials. |
 | FIN-DC-06 | **Authentication** uses one-time email codes; no passwords are stored. |
-| FIN-DC-07 | **Single instance:** the rate limiter keeps its counters in memory, so running several backend instances requires moving them to PostgreSQL first. |
-| FIN-DC-08 | **Development environment:** WSL2 (Ubuntu), Docker Desktop for PostgreSQL (port 5433), Rust stable through rustup, Node.js 20 or later, Git. Build output (`CARGO_TARGET_DIR`) is kept outside the synced project folder. |
+| FIN-DC-07 | **Single instance:** the rate limiter keeps its counters in memory, so running several backend instances requires moving them to PostgreSQL first. Behind DigitalOcean's load balancer it reads the client's address from `do-connecting-ip` (`CLIENT_IP_HEADER`). |
+| FIN-DC-09 | **Payments** go through Stripe (Checkout, Billing, customer portal, Stripe Tax). The app never handles card numbers. |
+| FIN-DC-08 | **Development environment:** WSL2 (Ubuntu), Docker Desktop for PostgreSQL (port 5433), Rust stable through rustup, Node.js 22.17 or later, Git. Build output (`CARGO_TARGET_DIR`) is kept outside the synced project folder. |
 
 ---
 
@@ -626,7 +660,7 @@ These wireframes show the layout and content of each screen, not its final look.
 
 ```text
 ┌───────────────┬──────────────────────────────────────────────────────────────┐
-│ Finance App   │ Overview                        < November 2026 >   [ Sync ] │
+│ Runway        │ Overview                        < November 2026 >   [ Sync ] │
 │               ├──────────────────────────────────────────────────────────────┤
 │ > Overview    │ ┌ {Monthly review} ────────────────────────────────────────┐ │
 │   Budget      │ │ October is over: review it in about 5 minutes. [ Start ] │ │
@@ -684,7 +718,7 @@ These wireframes show the layout and content of each screen, not its final look.
 
 ```text
 ┌───────────────┬──────────────────────────────────────────────────────────────┐
-│ Finance App   │ Transactions                          [ Filters ]  [ + Add ] │
+│ Runway        │ Transactions                          [ Filters ]  [ + Add ] │
 │               ├──────────────────────────────────────────────────────────────┤
 │   Overview    │ Bank (279) | Manual | Recurring         Month [ Nov 2026 v ] │
 │   Budget      │ [ Search name or merchant...                            ]    │
@@ -712,7 +746,7 @@ These wireframes show the layout and content of each screen, not its final look.
 
 ```text
 ┌───────────────┬──────────────────────────────────────────────────────────────┐
-│ Finance App   │ Budget                      Plan [ Monthly *  v ]  [ + New ] │
+│ Runway        │ Budget                      Plan [ Monthly *  v ]  [ + New ] │
 │               ├──────────────────────────────────────────────────────────────┤
 │   Overview    │ < November 2026 >                   62% of the month elapsed │
 │ > Budget      │ ┌ {Alert} ─────────────────────────────────────────────────┐ │
@@ -760,7 +794,7 @@ These wireframes show the layout and content of each screen, not its final look.
 
 ```text
 ┌───────────────┬──────────────────────────────────────────────────────────────┐
-│ Finance App   │ Goals                                         [ + New goal ] │
+│ Runway        │ Goals                                         [ + New goal ] │
 │               ├──────────────────────────────────────────────────────────────┤
 │   Overview    │ Goals need 2,315 / month         Surplus 1,760: short by 555 │
 │   Budget      │ ┌ Emergency fund ──────────────────────────────────────────┐ │
@@ -785,7 +819,7 @@ These wireframes show the layout and content of each screen, not its final look.
 
 ```text
 ┌───────────────┬──────────────────────────────────────────────────────────────┐
-│ Finance App   │ Net worth                                  [ 1M | 1Y | All ] │
+│ Runway        │ Net worth                                  [ 1M | 1Y | All ] │
 │               ├──────────────────────────────────────────────────────────────┤
 │   Overview    │ $48,200                                   +$1,900 this month │
 │   Budget      │ $50k                                         ..--'           │
@@ -809,7 +843,7 @@ These wireframes show the layout and content of each screen, not its final look.
 
 ```text
 ┌───────────────┬──────────────────────────────────────────────────────────────┐
-│ Finance App   │ Projection             Source [ Finance data (automatic) v ] │
+│ Runway        │ Projection             Source [ Finance data (automatic) v ] │
 │               ├──────────────────────────────────────────────────────────────┤
 │   Overview    │ Return [ 7 ]%  Years [ 20 ]  Start [ 0 ]  Dividends [ 2 ]%   │
 │   Budget      │ Income growth [ 2 ]%   Expense growth [ 2 ]%                 │
@@ -860,7 +894,7 @@ These wireframes show the layout and content of each screen, not its final look.
 
 ```text
 ┌───────────────┬──────────────────────────────────────────────────────────────┐
-│ Finance App   │ Settings                                                     │
+│ Runway        │ Settings                                                     │
 │               ├──────────────────────────────────────────────────────────────┤
 │   Overview    │ ┌ Bank connections (Plaid) ────────────────────────────────┐ │
 │   Budget      │ │ Northern Bank, 3 accounts                 Synced 2 h ago │ │
@@ -940,10 +974,11 @@ The source code is proprietary: all rights reserved by its author unless a licen
 
 ## 9. Legal, copyright and other notices
 
-- Finance App and its content (source code, documentation, visuals) are protected by copyright.
+- Runway and its content (source code, documentation, visuals) are protected by copyright.
 - **Not financial advice.** The projection and FI pages shall state that results depend on the user's own assumptions and aren't investment, tax or retirement advice.
 - **Privacy law.** Users are in Québec and Canada, so Law 25 and PIPEDA apply (FIN-NFR-23 to FIN-NFR-27). Before opening the app to anyone other than its author, publish the privacy policy, designate the person in charge of personal information, and complete the privacy impact assessment for the transfer to Plaid.
-- **French language.** If the app is offered commercially in Québec, the Charter of the French language requires a French interface, which would make FIN-FR-74 a Must.
+- **French language.** The app is offered commercially in Québec, so the Charter of the French language requires a French interface: FIN-FR-74 is a Must for R1.
+- **Consumer protection and taxes.** Subscription terms (price, renewal, cancellation) must be shown before payment and in the terms of use, as Québec's Consumer Protection Act requires for distance contracts. Sales taxes: open question 8.
 
 ## 10. Applicable standards
 
@@ -970,14 +1005,16 @@ flowchart LR
 
 Goal: someone other than the author can use the app safely, with their real bank, and leave with their data.
 
-- **Privacy rights:** delete account (FIN-FR-06), export (FIN-FR-07), ~~phone optional (FIN-FR-01)~~, policy pages (FIN-DOC-05), Law 25 tasks (FIN-NFR-23, FIN-NFR-26, FIN-NFR-27).
+- **Privacy rights:** delete account (FIN-FR-06), export (FIN-FR-07), ~~phone removed (FIN-FR-01, FIN-NFR-24)~~, policy pages (FIN-DOC-05), Law 25 tasks (FIN-NFR-23, FIN-NFR-26, FIN-NFR-27).
+- **Subscription:** trial, Stripe Checkout, webhooks, access by status, customer portal, billing emails (FIN-FR-80 to FIN-FR-86, FIN-NFR-38).
+- **French interface** (FIN-FR-74), required to sell in Québec.
 - **Bank reliability:** ~~24 months of history (FIN-FR-12)~~, daily sync and webhooks (FIN-FR-14), reconnect (FIN-FR-15), ~~revoke on disconnect (FIN-FR-16)~~, clear errors (FIN-FR-17).
 - **Correctness:** ~~private categories (FIN-FR-27)~~, category rename and hide (FIN-FR-27), ~~confirmations (FIN-FR-71)~~, ~~save errors shown (FIN-FR-72)~~, ~~saved FI target (FIN-FR-56)~~, FI target suggestion (FIN-FR-56).
 - **First run:** onboarding (FIN-FR-65).
 - **Security:** CSRF origin check (FIN-NFR-17), 5-attempt code limit (FIN-NFR-15), HTTPS and headers (FIN-NFR-21), dependency audit (FIN-NFR-22).
-- **Operations:** deployment with a container image (FIN-NFR-36), daily backups and a tested restore (FIN-NFR-11), uptime monitor (FIN-NFR-14), job retries (FIN-NFR-13), ~~CI with end-to-end tests~~ and a coverage report (FIN-NFR-32).
+- **Operations:** ~~container images, migrations and the deployment pipeline (FIN-NFR-33, FIN-NFR-36)~~, DigitalOcean staging and production set up (FIN-NFR-36), daily backups and a tested restore (FIN-NFR-11), uptime monitor (FIN-NFR-14), job retries (FIN-NFR-13), ~~CI with end-to-end tests~~ and a coverage report (FIN-NFR-32).
 
-**Definition of done for R1:** every Must and every R1 requirement is ✅; the end-to-end suite runs green in CI; a restore from backup has been done once; the privacy policy is published.
+**Definition of done for R1:** every Must and every R1 requirement is ✅; the end-to-end suite runs green in CI and `audit.yml` is green; a restore from backup has been done once; the privacy policy and terms of use are published; a test subscription has gone through trial, payment, failed payment and cancellation in Stripe's test mode.
 
 ### R2: Plan better
 
@@ -985,18 +1022,27 @@ Goals (FIN-FR-43), net worth (FIN-FR-50 to FIN-FR-52, FIN-FR-57), categorization
 
 ### R3: Later
 
-Insights (FIN-FR-63), goal priorities (FIN-FR-44), split transactions (FIN-FR-30), notes (FIN-FR-31), several currencies (FIN-FR-73), French (FIN-FR-74, FIN-DOC-06), installable app (FIN-FR-75).
+Insights (FIN-FR-63), goal priorities (FIN-FR-44), split transactions (FIN-FR-30), notes (FIN-FR-31), several currencies (FIN-FR-73), French documentation (FIN-DOC-06), installable app (FIN-FR-75).
 
 ## 12. Open questions
 
-These decisions change requirements, so they should be settled before R1:
+### Decided (2026-12-06)
 
-1. **Who is R1 for?** Only the author, friends and family, or the public? *(Partly answered: the app will be public eventually.)* This decides how much of Law 25 must be done first, and whether Plaid's per-bank cost needs pricing to cover it.
-2. **Free or paid?** Plaid charges for each connected bank every month. A public free app has a cost per user.
-3. **Product name.** "Finance App" is a placeholder; the name appears in emails and on the policy pages.
-4. **Hosting.** Which provider in a Canadian region, and managed PostgreSQL or self-managed?
-5. **Is the phone number needed at all?** It's optional now; if no feature will use it, remove the field.
-6. **Investment accounts.** Should R2 import investment holdings (Plaid Investments product), or only their balances?
+| # | Question | Decision | Effect on requirements |
+|---|---|---|---|
+| 1 | Who is R1 for? | **The public.** | Everything in R1 applies, including Law 25 (FIN-NFR-23 to FIN-NFR-27). |
+| 2 | Free or paid? | **A paid subscription**, with a free trial. | Adds FIN-UC-26, FIN-FR-80 to FIN-FR-86, FIN-NFR-38 and FIN-DC-09. Selling in Québec makes the French interface a Must (FIN-FR-74). |
+| 3 | Product name | **Runway** (working name). | Trademark (CIPO), domain and app store availability still to check before the policy pages are written. |
+| 4 | Hosting | **DigitalOcean, Toronto:** App Platform and Managed PostgreSQL 16. | FIN-AD-05, FIN-NFR-36, `docs/DEPLOYMENT.md`. |
+| 5 | Is the phone number needed? | **No: removed.** Plaid Link asks for one itself when its "remember me" feature applies. | FIN-FR-01, FIN-NFR-24 (migration 0003). |
+| 6 | Investment accounts | **Balances only.** Net worth (FIN-FR-50) needs only each account's balance, which the current Plaid products return. Holdings (Plaid Investments) can come later. | No change to R2. |
+
+### Still open
+
+7. **Price and trial.** Monthly and yearly price in CAD, and the trial length (14 days proposed). The price must cover Plaid's monthly cost per connected bank (ask Plaid sales for production pricing), Stripe's fees and hosting.
+8. **Sales taxes.** When to register for GST/HST and QST (the small-supplier threshold is $30,000 of revenue over four quarters), and whether Stripe Tax collects from the start.
+9. **Institution coverage.** Is Wealthsimple (and each target bank) supported by Plaid in production? Where it isn't, manual assets (FIN-FR-52) are the fallback for net worth.
+10. **Business structure.** Sole proprietorship or corporation: Stripe, Plaid's production agreement and the privacy policy need the legal name of the business.
 
 ---
 
@@ -1016,7 +1062,7 @@ These decisions change requirements, so they should be settled before R1:
 5. The system checks it, starts a session and opens the overview (onboarding the first time, FIN-FR-65).
 
 **Alternative flows**
-- **A1. New visitor:** at step 2 the visitor chooses "Create an account" and also enters their name and date of birth (phone optional). The flow continues at step 3.
+- **A1. New visitor:** at step 2 the visitor chooses "Create an account" and also enters their name and date of birth. The flow continues at step 3.
 - **A2. Wrong or expired code:** the system says so and offers to send a new code. After 5 wrong attempts the code stops working (FIN-NFR-15).
 - **A3. Too many requests:** after 5 calls to the code endpoints (sending or checking) in 15 minutes from the same IP address, the system asks the visitor to wait.
 
@@ -1238,6 +1284,7 @@ These decisions change requirements, so they should be settled before R1:
 | F-17 Security | | | | NFR-15 to NFR-22 | DC-04, DC-06 |
 | F-18 Reliability and operations | | | | NFR-10 to NFR-14, NFR-36 | DC-02 |
 | F-19 Maintainability | | | | NFR-29 to NFR-33 | DC-01 to DC-04, DC-08 |
+| F-20 Subscription and billing | UC-26 | US-17 | FR-80 to FR-86 | NFR-38 | DC-09 |
 
 *Table 2: Traceability matrix. Identifiers are shown without the `FIN-` prefix.*
 
@@ -1384,6 +1431,7 @@ erDiagram
     USERS ||--o| NOTIFICATION_PREFERENCES : chooses
     USERS ||--o{ MONTHLY_REVIEWS : completes
     USERS ||--o{ AUDIT_EVENTS : generates
+    USERS ||--o| SUBSCRIPTIONS : "pays with"
     CATEGORY_RULES {
         text id PK
         text user_id FK
@@ -1402,6 +1450,16 @@ erDiagram
         numeric target_amount
         date target_date
         text account_id FK "optional"
+    }
+    SUBSCRIPTIONS {
+        text user_id PK
+        text stripe_customer_id
+        text stripe_subscription_id
+        text status "trialing, active, past_due, canceled"
+        text plan "monthly, yearly"
+        timestamptz trial_ends_at
+        timestamptz current_period_end
+        timestamptz last_event_at "ignores older webhooks"
     }
 ```
 *Figure 13: Planned tables.*
@@ -1422,7 +1480,7 @@ Found while writing this SRS (D-01 to D-09) or while fixing them (D-10 to D-12).
 | D-06 | Disconnecting a bank doesn't call Plaid `/item/remove`, so Plaid keeps the connection active (and may keep billing it). | FIN-FR-16 | ✅ Each bank is revoked at Plaid before its data is deleted. |
 | D-07 | The FI target and scenario settings on the projection page reset on every visit. | FIN-FR-56 | ✅ Saved with the other projection settings. |
 | D-08 | The end-to-end test that checks every endpoint lives outside the repository, and nothing runs the tests automatically. | FIN-NFR-32 | ✅ `apps/backend/tests/api.rs`, run with the other tests by `.github/workflows/ci.yml` on every push and pull request. |
-| D-09 | Registration requires a phone number, which no feature uses. | FIN-FR-01, FIN-NFR-24 | ✅ Optional. |
+| D-09 | Registration requires a phone number, which no feature uses. | FIN-FR-01, FIN-NFR-24 | ✅ Optional, then removed with migration 0003. |
 | D-10 | Registering with an email that already has an account overwrites its name, phone and date of birth before the code is verified, so anyone could change another user's profile. | FIN-FR-01 | ✅ Registering only fills in a profile that is still empty. |
 | D-11 | `/v1/auth/register` sends a sign-in code but isn't rate-limited like the other code endpoints, so it could be used to flood someone's inbox. | FIN-NFR-15 | ✅ Shares the 5-per-15-minutes limit. |
 | D-12 | Saved projection settings were loaded only on the Expenses and Transactions pages: opening Projection or Settings directly showed the defaults and didn't save changes. If loading failed, the first edit replaced the saved income or expense entries with an empty list. | FIN-FR-56, FIN-FR-72 | ✅ Loaded on every page; when loading fails, saving stays off and the user is told to reload. |

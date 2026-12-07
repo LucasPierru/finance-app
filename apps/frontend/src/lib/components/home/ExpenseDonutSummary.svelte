@@ -3,10 +3,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Chart, registerables, type Chart as ChartInstance } from "chart.js";
-  import { theme } from "$lib/stores/theme";
-  import { Card, CardContent, CardHeader, CardTitle } from "$lib/components/ui/card";
-  import { cssHsl } from "$lib/utils/chart";
-  import { formatCurrency } from "$lib/utils/format";
+  import { theme } from "#lib/stores/theme.ts";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.ts";
+  import { cssHsl } from "#lib/utils/chart.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
 
   Chart.register(...registerables);
 

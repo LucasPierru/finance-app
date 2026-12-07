@@ -6,6 +6,7 @@
 pub mod config;
 pub mod cookies;
 pub mod crypto;
+pub mod db;
 pub mod error;
 pub mod extract;
 pub mod jwt;
@@ -20,6 +21,8 @@ pub mod state;
 
 use std::time::Duration;
 
+use anyhow::Context;
+
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State};
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderValue, Method};
@@ -33,7 +36,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::error::{AppError, AppResult};
 use crate::extract::CurrentUser;
-use crate::rate_limit::{rate_limit, RateLimiter};
+use crate::rate_limit::{rate_limit, resolve_client_ip, RateLimiter};
 use crate::state::AppState;
 
 /// Largest accepted request body.
@@ -41,6 +44,13 @@ const BODY_LIMIT_BYTES: usize = 100 * 1024;
 
 /// Builds the whole application.
 pub fn app(state: AppState) -> anyhow::Result<Router> {
+    let client_ip_header = state
+        .config
+        .client_ip_header
+        .as_deref()
+        .map(axum::http::HeaderName::try_from)
+        .transpose()
+        .context("CLIENT_IP_HEADER is not a valid header name")?;
     let cors = CorsLayer::new()
         .allow_origin(HeaderValue::from_str(&state.config.frontend_origin)?)
         .allow_credentials(true)
@@ -71,6 +81,10 @@ pub fn app(state: AppState) -> anyhow::Result<Router> {
         .layer(middleware::from_fn_with_state(
             RateLimiter::new(120, Duration::from_secs(60)),
             rate_limit,
+        ))
+        .layer(middleware::from_fn_with_state(
+            client_ip_header,
+            resolve_client_ip,
         ))
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
         .layer(TraceLayer::new_for_http())

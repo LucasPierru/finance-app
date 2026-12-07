@@ -29,7 +29,6 @@ export const httpPostAuthRegister = (profile: RegisterProfile): Promise<void> =>
     email: profile.email.trim().toLowerCase(),
     name: profile.name.trim(),
     birthDate: profile.dateOfBirth,
-    phone: profile.phoneNumber.trim(),
   });
 
 export async function httpPostAuthLogout(): Promise<void> {
