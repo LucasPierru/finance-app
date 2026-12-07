@@ -1,6 +1,6 @@
 //! Categories and sub-categories.
 //!
-//! A category with no `user_id` is a shared default (from `seed-categories.sql`); one with a
+//! A category with no `user_id` is a shared default (from `migrations/0002_default_categories.sql`); one with a
 //! `user_id` was created by that user and is visible only to them. Every function here takes the
 //! user's id and only ever sees the defaults plus that user's own categories.
 

@@ -138,7 +138,6 @@ pub struct User {
     pub id: String,
     pub email: String,
     pub name: Option<String>,
-    pub phone: Option<String>,
     pub birth_date: Option<String>,
 }
 
@@ -150,7 +149,6 @@ pub struct AuthUser {
     pub email: String,
     pub name: String,
     pub date_of_birth: Option<String>,
-    pub phone_number: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -166,7 +164,6 @@ pub struct RegisterProfile {
     pub email: String,
     pub name: String,
     pub date_of_birth: String,
-    pub phone_number: String,
 }
 
 #[derive(Debug, Default, Deserialize, TS)]
@@ -176,8 +173,6 @@ pub struct RegisterBody {
     pub email: Option<String>,
     #[ts(optional)]
     pub name: Option<String>,
-    #[ts(optional)]
-    pub phone: Option<String>,
     #[ts(optional)]
     pub birth_date: Option<String>,
 }

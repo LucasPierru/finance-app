@@ -1,7 +1,7 @@
 //! Bank sync storage against a real database, with fake Plaid data.
 //!
-//! Runs only when `TEST_DATABASE_URL` points at a database loaded with `sql/schema.sql` and
-//! `sql/seed-categories.sql` (never your real one: it creates and deletes rows). Otherwise skipped.
+//! Runs only when `TEST_DATABASE_URL` points at a scratch database, empty or not (never your real
+//! one: it creates and deletes rows); the migrations are applied first. Otherwise skipped.
 //!
 //! ```bash
 //! TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5433/finance_app_test cargo test --test db_plaid
@@ -17,7 +17,9 @@ use sqlx::PgPool;
 
 async fn test_db() -> Option<PgPool> {
     let url = std::env::var("TEST_DATABASE_URL").ok()?;
-    Some(PgPool::connect(&url).await.unwrap())
+    let db = PgPool::connect(&url).await.unwrap();
+    finance_backend::db::migrate(&db).await.unwrap();
+    Some(db)
 }
 
 fn account(id: &str) -> BankAccount {

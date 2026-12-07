@@ -1,3 +1,6 @@
+-- Baseline: the schema as of sql/migration-010 (2026-12-06). Databases created before
+-- migrations were tracked are adopted at this version without running it (see src/db.rs).
+
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 

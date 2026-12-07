@@ -99,7 +99,6 @@ function toAuthUser(user: BackendAuthUser): AuthUser {
     email: user.email,
     name: user.name ?? "",
     dateOfBirth: user.birthDate,
-    phoneNumber: user.phone,
   };
 }
 

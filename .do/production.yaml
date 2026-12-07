@@ -1,0 +1,91 @@
+# App Platform spec for production (see docs/DEPLOYMENT.md, "First-time setup").
+# Create the app once with:  doctl apps create --spec .do/production.yaml
+# then set every SECRET below in the control panel (App › Settings › Environment variables).
+# The placeholders are too short on purpose: the backend refuses to start until they're replaced.
+# Deployments don't use this file: CI moves the `production` image tag and redeploys.
+name: runway-production
+region: tor # Toronto: personal data stays in Canada (FIN-NFR-26)
+
+domains:
+  - domain: app.example.ca # replace with the real domain
+    type: PRIMARY
+
+# One address for both: /v1 and /health go to the API, everything else to the website. Same
+# origin, so the session cookies work for both.
+ingress:
+  rules:
+    - match: { path: { prefix: /v1 } }
+      component: { name: api, preserve_path_prefix: true }
+    - match: { path: { prefix: /health } }
+      component: { name: api, preserve_path_prefix: true }
+    - match: { path: { prefix: / } }
+      component: { name: web }
+
+services:
+  - name: api
+    image:
+      registry_type: DOCR
+      repository: runway-backend
+      tag: production
+    http_port: 4000
+    instance_size_slug: apps-s-1vcpu-1gb
+    # Keep at 1: the rate limiter counts in memory (FIN-DC-07).
+    instance_count: 1
+    health_check:
+      http_path: /health
+    envs:
+      - { key: APP_ENV, value: production, scope: RUN_TIME }
+      - { key: DATABASE_URL, value: "${db.DATABASE_URL}", scope: RUN_TIME }
+      - { key: FRONTEND_ORIGIN, value: "${APP_URL}", scope: RUN_TIME }
+      - { key: CLIENT_IP_HEADER, value: do-connecting-ip, scope: RUN_TIME }
+      - { key: APP_NAME, value: Runway, scope: RUN_TIME }
+      - { key: PLAID_ENV, value: production, scope: RUN_TIME }
+      - { key: PLAID_CLIENT_ID, value: change-me, type: SECRET, scope: RUN_TIME }
+      - { key: PLAID_SECRET, value: change-me, type: SECRET, scope: RUN_TIME }
+      - { key: JWT_ACCESS_SECRET, value: change-me, type: SECRET, scope: RUN_TIME }
+      - { key: JWT_REFRESH_SECRET, value: change-me, type: SECRET, scope: RUN_TIME }
+      - { key: PLAID_TOKEN_ENCRYPTION_SECRET, value: change-me, type: SECRET, scope: RUN_TIME }
+      - { key: SMTP_HOST, value: change-me, scope: RUN_TIME }
+      - { key: SMTP_PORT, value: "587", scope: RUN_TIME }
+      - { key: SMTP_USER, value: change-me, type: SECRET, scope: RUN_TIME }
+      - { key: SMTP_PASS, value: change-me, type: SECRET, scope: RUN_TIME }
+      - { key: EMAIL_FROM, value: change-me, scope: RUN_TIME }
+
+  - name: web
+    image:
+      registry_type: DOCR
+      repository: runway-frontend
+      tag: production
+    http_port: 3000
+    instance_size_slug: apps-s-1vcpu-1gb
+    instance_count: 1
+    envs:
+      - { key: PUBLIC_API_BASE_URL, value: "${APP_URL}", scope: RUN_TIME }
+      - { key: ORIGIN, value: "${APP_URL}", scope: RUN_TIME }
+
+jobs:
+  # Runs before each deployment; if a migration fails, the deployment stops and the old version
+  # keeps serving.
+  - name: migrate
+    kind: PRE_DEPLOY
+    image:
+      registry_type: DOCR
+      repository: runway-backend
+      tag: production
+    run_command: /app/finance-backend migrate
+    instance_size_slug: apps-s-1vcpu-1gb
+    envs:
+      - { key: APP_ENV, value: production, scope: RUN_TIME }
+      - { key: DATABASE_URL, value: "${db.DATABASE_URL}", scope: RUN_TIME }
+      # The backend validates every secret at startup, migrate included.
+      - { key: JWT_ACCESS_SECRET, value: change-me, type: SECRET, scope: RUN_TIME }
+      - { key: JWT_REFRESH_SECRET, value: change-me, type: SECRET, scope: RUN_TIME }
+      - { key: PLAID_TOKEN_ENCRYPTION_SECRET, value: change-me, type: SECRET, scope: RUN_TIME }
+
+# The managed PostgreSQL 16 cluster, created beforehand in tor1 (see docs/DEPLOYMENT.md).
+databases:
+  - name: db
+    engine: PG
+    version: "16"
+    production: true
+    cluster_name: runway-production-db

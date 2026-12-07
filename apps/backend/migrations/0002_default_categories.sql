@@ -1,3 +1,7 @@
+-- Default categories and sub-categories (user_id NULL), shared by every user.
+-- Idempotent: safe on a database that was seeded before migrations were tracked.
+-- To change the defaults later, add a new migration; never edit this one.
+
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 INSERT INTO categories (id, type, name, keywords)

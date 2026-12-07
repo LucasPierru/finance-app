@@ -1,0 +1,35 @@
+name: Dependency audit
+
+# Known vulnerabilities in dependencies (FIN-NFR-22). Separate from CI so a newly published
+# advisory never blocks deploying a fix; a release must not ship while this is red.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 11 * * 1" # Mondays: catches advisories published since the last change
+  workflow_dispatch:
+
+jobs:
+  rust:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      # Exceptions, with their reasons: apps/backend/.cargo/audit.toml
+      - working-directory: apps/backend
+        run: cargo audit
+
+  npm:
+    name: npm audit (high and critical)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - working-directory: apps/frontend
+        run: npm audit --audit-level=high

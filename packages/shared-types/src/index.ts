@@ -11,15 +11,15 @@ export type SortBy = "date" | "name" | "amount";
 
 export type SortDir = "asc" | "desc";
 
-export type User = { id: string, email: string, name: string | null, phone: string | null, birthDate: string | null, };
+export type User = { id: string, email: string, name: string | null, birthDate: string | null, };
 
-export type AuthUser = { id: string, email: string, name: string, dateOfBirth: string | null, phoneNumber: string | null, };
+export type AuthUser = { id: string, email: string, name: string, dateOfBirth: string | null, };
 
 export type AuthTokens = { accessToken: string, refreshToken: string, };
 
-export type RegisterProfile = { email: string, name: string, dateOfBirth: string, phoneNumber: string, };
+export type RegisterProfile = { email: string, name: string, dateOfBirth: string, };
 
-export type RegisterBody = { email?: string, name?: string, phone?: string, birthDate?: string, };
+export type RegisterBody = { email?: string, name?: string, birthDate?: string, };
 
 export type RequestCodeBody = { email?: string, };
 

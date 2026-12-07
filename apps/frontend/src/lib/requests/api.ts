@@ -1,6 +1,8 @@
 import { browser } from '$app/environment';
+import { env } from '$env/dynamic/public';
 
-const BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:4000').replace(/\/$/, '');
+// Read when the server starts, not at build time, so one image serves staging and production.
+const BASE = (env.PUBLIC_API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '');
 
 // Exported for the raw-response auth functions that need to forward cookies server-side
 export const API_BASE = BASE;

@@ -3,15 +3,13 @@ use sqlx::{FromRow, PgExecutor};
 use crate::error::AppResult;
 use crate::models::User;
 
-const USER_COLUMNS: &str =
-    "id, email, name, phone, TO_CHAR(birth_date, 'YYYY-MM-DD') AS birth_date";
+const USER_COLUMNS: &str = "id, email, name, TO_CHAR(birth_date, 'YYYY-MM-DD') AS birth_date";
 
 #[derive(FromRow)]
 struct UserRow {
     id: String,
     email: Option<String>,
     name: Option<String>,
-    phone: Option<String>,
     birth_date: Option<String>,
 }
 
@@ -21,7 +19,6 @@ impl From<UserRow> for User {
             id: row.id,
             email: row.email.unwrap_or_default(),
             name: super::non_empty(row.name),
-            phone: super::non_empty(row.phone),
             birth_date: row.birth_date,
         }
     }
@@ -62,7 +59,6 @@ pub async fn mark_email_verified(db: impl PgExecutor<'_>, user_id: &str) -> AppR
 
 pub struct Profile<'a> {
     pub name: &'a str,
-    pub phone: Option<&'a str>,
     /// `YYYY-MM-DD`
     pub birth_date: &'a str,
 }
@@ -76,11 +72,10 @@ pub async fn upsert_profile_by_email(
     profile: Profile<'_>,
 ) -> AppResult<User> {
     let row: UserRow = sqlx::query_as(&format!(
-        "INSERT INTO users (id, email, name, phone, birth_date, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5::date, NOW(), NOW())
+        "INSERT INTO users (id, email, name, birth_date, created_at, updated_at)
+         VALUES ($1, $2, $3, $4::date, NOW(), NOW())
          ON CONFLICT (email) WHERE email IS NOT NULL DO UPDATE SET
            name = COALESCE(users.name, EXCLUDED.name),
-           phone = CASE WHEN users.name IS NULL THEN EXCLUDED.phone ELSE users.phone END,
            birth_date = COALESCE(users.birth_date, EXCLUDED.birth_date),
            updated_at = NOW()
          RETURNING {USER_COLUMNS}"
@@ -88,7 +83,6 @@ pub async fn upsert_profile_by_email(
     .bind(uuid::Uuid::new_v4().to_string())
     .bind(email)
     .bind(profile.name)
-    .bind(profile.phone)
     .bind(profile.birth_date)
     .fetch_one(db)
     .await?;
