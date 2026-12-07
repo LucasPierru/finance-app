@@ -66,7 +66,9 @@ pub fn app(state: AppState) -> anyhow::Result<Router> {
 
     // Every route in here requires a valid access token, checked before the handler runs.
     let protected = Router::new()
+        .nest("/v1/assets", routes::net_worth::assets_router())
         .nest("/v1/budgets", routes::budgets::router())
+        .nest("/v1/net-worth", routes::net_worth::router())
         .nest("/v1/plaid", routes::plaid::router())
         .nest("/v1/settings", routes::settings::router())
         .nest("/v1/transactions", routes::transactions::router())

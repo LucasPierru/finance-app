@@ -61,6 +61,13 @@ impl fmt::Display for PlaidError {
 
 impl std::error::Error for PlaidError {}
 
+impl PlaidError {
+    /// The bank wants the user to sign in again (changed password, new MFA, expired consent...).
+    pub fn is_login_required(&self) -> bool {
+        matches!(self, Self::Api { error_code, .. } if error_code == "ITEM_LOGIN_REQUIRED")
+    }
+}
+
 impl From<reqwest::Error> for PlaidError {
     fn from(error: reqwest::Error) -> Self {
         Self::Transport(error)
@@ -192,23 +199,32 @@ impl PlaidClient {
         }
     }
 
+    /// A Link token to connect a new bank, or, given the access token of a connected one, to have
+    /// the user sign in to it again (update mode: <https://plaid.com/docs/link/update-mode/>).
     pub async fn create_link_token(
         &self,
         user_id: &str,
         country_code: &str,
+        update_access_token: Option<&str>,
     ) -> Result<String, PlaidError> {
         #[derive(Deserialize)]
         struct Response {
             link_token: String,
         }
-        let body = json!({
+        let mut body = json!({
             "user": { "client_user_id": user_id },
             "client_name": "WealthFlow",
             "language": "en",
             "country_codes": [country_code],
-            "products": ["transactions"],
-            "transactions": { "days_requested": HISTORY_DAYS },
         });
+        match update_access_token {
+            // Update mode: the item's products are kept, so none are requested.
+            Some(access_token) => body["access_token"] = json!(access_token),
+            None => {
+                body["products"] = json!(["transactions"]);
+                body["transactions"] = json!({ "days_requested": HISTORY_DAYS });
+            }
+        }
         let response: Response = self.post("/link/token/create", &body).await?;
         Ok(response.link_token)
     }
@@ -269,6 +285,17 @@ impl PlaidClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognizes_a_bank_that_needs_a_new_sign_in() {
+        let error = |code: &str| PlaidError::Api {
+            error_type: "ITEM_ERROR".into(),
+            error_code: code.into(),
+            error_message: "m".into(),
+        };
+        assert!(error("ITEM_LOGIN_REQUIRED").is_login_required());
+        assert!(!error("INVALID_ACCESS_TOKEN").is_login_required());
+    }
 
     #[test]
     fn normalizes_country_codes() {

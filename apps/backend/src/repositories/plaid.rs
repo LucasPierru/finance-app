@@ -48,6 +48,7 @@ struct ConnectionRow {
     item_id: String,
     institution_name: Option<String>,
     last_sync_at: Option<DateTime<Utc>>,
+    login_required: bool,
 }
 
 #[derive(FromRow)]
@@ -103,9 +104,19 @@ pub async fn list_items(
         .collect()
 }
 
+/// Marks a bank as needing the user to sign in again (Plaid ITEM_LOGIN_REQUIRED).
+pub async fn set_login_required(db: &PgPool, user_id: &str, item_id: &str) -> AppResult<()> {
+    sqlx::query("UPDATE plaid_items SET login_required = TRUE WHERE item_id = $1 AND user_id = $2")
+        .bind(item_id)
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub async fn connection_state(db: &PgPool, user_id: &str) -> AppResult<BankConnectionState> {
     let items: Vec<ConnectionRow> = sqlx::query_as(
-        "SELECT item_id, institution_name, last_sync_at FROM plaid_items
+        "SELECT item_id, institution_name, last_sync_at, login_required FROM plaid_items
          WHERE user_id = $1 ORDER BY last_sync_at DESC NULLS LAST",
     )
     .bind(user_id)
@@ -169,6 +180,7 @@ pub async fn connection_state(db: &PgPool, user_id: &str) -> AppResult<BankConne
             item_id: item.item_id,
             institution_name: non_empty(item.institution_name),
             last_sync_at: item.last_sync_at.map(to_iso),
+            login_required: item.login_required,
         })
         .collect();
 
@@ -198,7 +210,8 @@ pub async fn save_snapshot(
            access_token = EXCLUDED.access_token,
            institution_name = EXCLUDED.institution_name,
            cursor = EXCLUDED.cursor,
-           last_sync_at = EXCLUDED.last_sync_at",
+           last_sync_at = EXCLUDED.last_sync_at,
+           login_required = FALSE",
     )
     .bind(snapshot.item_id)
     .bind(user_id)
@@ -239,6 +252,20 @@ pub async fn save_snapshot(
         .bind(&account.iso_currency_code)
         .execute(&mut *tx)
         .await?;
+
+        // Today's balance, for the net worth history (FIN-FR-51).
+        if let Some(balance) = account.current_balance {
+            sqlx::query(
+                "INSERT INTO account_balances (account_id, user_id, day, balance)
+                 VALUES ($1, $2, CURRENT_DATE, $3)
+                 ON CONFLICT (account_id, day) DO UPDATE SET balance = EXCLUDED.balance",
+            )
+            .bind(&account.account_id)
+            .bind(user_id)
+            .bind(balance)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
 
     let account_ids: Vec<&str> = snapshot

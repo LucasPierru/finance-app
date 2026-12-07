@@ -11,9 +11,15 @@ export type SortBy = "date" | "name" | "amount";
 
 export type SortDir = "asc" | "desc";
 
-export type User = { id: string, email: string, name: string | null, birthDate: string | null, };
+export type User = { id: string, email: string, name: string | null, birthDate: string | null, 
+/**
+ * The user finished or dismissed the first-run setup (FIN-FR-65).
+ */
+onboardingFinished: boolean, };
 
-export type AuthUser = { id: string, email: string, name: string, dateOfBirth: string | null, };
+export type UpdateOnboardingBody = { finished: boolean, };
+
+export type AuthUser = { id: string, email: string, name: string, dateOfBirth: string | null, onboardingFinished: boolean, };
 
 export type AuthTokens = { accessToken: string, refreshToken: string, };
 
@@ -106,7 +112,12 @@ export type UpdateTransactionBody = { categoryId?: string | null, subCategoryId?
  */
 applyToSimilar?: boolean, };
 
-export type PlaidConnection = { itemId: string, institutionName: string | null, lastSyncAt: string | null, accounts: Array<BankAccount>, };
+export type PlaidConnection = { itemId: string, institutionName: string | null, lastSyncAt: string | null, accounts: Array<BankAccount>, 
+/**
+ * The bank wants the user to sign in again (Plaid ITEM_LOGIN_REQUIRED): it won't sync until
+ * they reconnect it through Link's update mode (`itemId` on /v1/plaid/link-token).
+ */
+loginRequired: boolean, };
 
 export type BankConnectionState = { connected: boolean, 
 /**
@@ -130,7 +141,12 @@ accounts: Array<BankAccount>, recentTransactions: Array<BankTransaction>,
  */
 syncErrors?: Array<string>, };
 
-export type CreateLinkTokenBody = { countryCode?: string, };
+export type CreateLinkTokenBody = { countryCode?: string, 
+/**
+ * Reconnect this bank (Link's update mode) instead of connecting a new one. Its access token
+ * stays the same, so Link's public token isn't exchanged: sync once Link succeeds.
+ */
+itemId?: string, };
 
 export type LinkTokenResponse = { linkToken: string, };
 
@@ -141,7 +157,11 @@ export type TransactionFilters = { month?: string, flow?: FinanceEntryType, sear
  * `true`: only transactions counted in income and expense totals; `false`: only the ones
  * left out (transfers and transactions marked internal).
  */
-counted?: boolean, sortBy?: SortBy, sortDir?: SortDir, };
+counted?: boolean, 
+/**
+ * Only counted transactions without a category ("Needs a category").
+ */
+uncategorized: boolean | undefined, sortBy?: SortBy, sortDir?: SortDir, };
 
 export type CategoryTotal = { category: string, totalAmount: number, };
 
@@ -149,7 +169,11 @@ export type SubCategoryTotal = { categoryId: string | null, subCategoryId: strin
 
 export type DailyTotal = { date: string, totalAmount: number, };
 
-export type TransactionSummary = { totalIncome: number, totalExpenses: number, transferCount: number, expenseTransactionCount: number, categoryBreakdown: Array<CategoryTotal>, subCategoryBreakdown: Array<SubCategoryTotal>, dailyExpenseBreakdown: Array<DailyTotal>, };
+export type TransactionSummary = { totalIncome: number, totalExpenses: number, transferCount: number, expenseTransactionCount: number, 
+/**
+ * Counted transactions (not transfers or internal) without a category.
+ */
+uncategorizedCount: number, categoryBreakdown: Array<CategoryTotal>, subCategoryBreakdown: Array<SubCategoryTotal>, dailyExpenseBreakdown: Array<DailyTotal>, };
 
 export type CombinedTransactionSummary = { current: TransactionSummary, previous: TransactionSummary | null, };
 
@@ -203,6 +227,48 @@ kind?: BudgetItemKind, name?: string | null, targetAmount?: number | null, saved
 targetDate?: string | null, };
 
 export type CreateBudgetPlanBody = { name?: string, items?: Array<BudgetPlanItemInput>, };
+
+export type NetWorthAccount = { accountId: string, name: string, institutionName: string | null, mask: string | null, 
+/**
+ * Plaid's type: depository, investment, credit, loan...
+ */
+type: string, subtype: string | null, balance: number, 
+/**
+ * Credit cards and loans are subtracted.
+ */
+isDebt: boolean, isoCurrencyCode: string | null, 
+/**
+ * When its bank last synced (ISO 8601).
+ */
+syncedAt: string | null, };
+
+export type ManualAsset = { id: string, name: string, isDebt: boolean, value: number, 
+/**
+ * `YYYY-MM-DD`
+ */
+valueDate: string, };
+
+export type ManualAssetBody = { name: string, isDebt: boolean, 
+/**
+ * Checked by the service: a finite amount of 0 or more.
+ */
+value: number, 
+/**
+ * `YYYY-MM-DD`; today when left out.
+ */
+valueDate?: string, };
+
+export type NetWorthPoint = { 
+/**
+ * `YYYY-MM-DD`
+ */
+date: string, assets: number, debts: number, total: number, };
+
+export type NetWorth = { total: number, assets: number, debts: number, accounts: Array<NetWorthAccount>, manual: Array<ManualAsset>, 
+/**
+ * One point a day over the range, from the first day with any data.
+ */
+history: Array<NetWorthPoint>, };
 
 export type UpdateBudgetBody = CreateBudgetBody;
 

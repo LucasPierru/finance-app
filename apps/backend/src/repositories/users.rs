@@ -3,7 +3,8 @@ use sqlx::{FromRow, PgExecutor};
 use crate::error::AppResult;
 use crate::models::User;
 
-const USER_COLUMNS: &str = "id, email, name, TO_CHAR(birth_date, 'YYYY-MM-DD') AS birth_date";
+const USER_COLUMNS: &str = "id, email, name, TO_CHAR(birth_date, 'YYYY-MM-DD') AS birth_date, \
+                            onboarding_finished_at IS NOT NULL AS onboarding_finished";
 
 #[derive(FromRow)]
 struct UserRow {
@@ -11,6 +12,7 @@ struct UserRow {
     email: Option<String>,
     name: Option<String>,
     birth_date: Option<String>,
+    onboarding_finished: bool,
 }
 
 impl From<UserRow> for User {
@@ -20,6 +22,7 @@ impl From<UserRow> for User {
             email: row.email.unwrap_or_default(),
             name: super::non_empty(row.name),
             birth_date: row.birth_date,
+            onboarding_finished: row.onboarding_finished,
         }
     }
 }
@@ -47,6 +50,24 @@ pub async fn find_or_create_by_email(db: impl PgExecutor<'_>, email: &str) -> Ap
     .fetch_one(db)
     .await?;
     Ok(row.into())
+}
+
+/// Records that the user finished the first-run setup, or reopens it.
+pub async fn set_onboarding_finished(
+    db: impl PgExecutor<'_>,
+    user_id: &str,
+    finished: bool,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE users SET onboarding_finished_at = CASE WHEN $2 THEN COALESCE(onboarding_finished_at, NOW()) END,
+                          updated_at = NOW()
+         WHERE id = $1",
+    )
+    .bind(user_id)
+    .bind(finished)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 pub async fn mark_email_verified(db: impl PgExecutor<'_>, user_id: &str) -> AppResult<()> {

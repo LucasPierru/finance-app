@@ -46,12 +46,12 @@
 
   const copyByVariant: Record<Variant, { title: string; namePlaceholder: string; showBiweekly: boolean }> = {
     income: {
-      title: "Add Income Source",
+      title: "Add income",
       namePlaceholder: "Name (e.g. Salary)",
       showBiweekly: true,
     },
     expense: {
-      title: "Add Expense",
+      title: "Add a regular expense",
       namePlaceholder: "Name (e.g. Rent)",
       showBiweekly: false,
     },
@@ -92,8 +92,8 @@
   }
 </script>
 
-<div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-5 mb-5">
-  <h3 class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4">{copy.title}</h3>
+<div class="bg-panel border border-line rounded-[10px] p-5 mb-5">
+  <h3 class="mb-3 font-semibold">{copy.title}</h3>
   <div class="flex flex-wrap gap-3">
     <Input
       bind:value={name}
@@ -129,6 +129,6 @@
       placeholder="No category"
       class="h-11 flex-1 min-w-[130px]"
     />
-    <Button onclick={handleSubmit} class="h-11 px-5">+ Add</Button>
+    <Button onclick={handleSubmit} class="h-11 px-5">Add</Button>
   </div>
 </div>

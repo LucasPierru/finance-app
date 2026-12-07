@@ -34,7 +34,13 @@ async fn link_token(
     JsonBody(body): JsonBody<CreateLinkTokenBody>,
 ) -> AppResult<impl IntoResponse> {
     Ok(Json(
-        plaid::create_link_token(&state, user.id(), body.country_code.as_deref()).await?,
+        plaid::create_link_token(
+            &state,
+            user.id(),
+            body.country_code.as_deref(),
+            body.item_id.as_deref(),
+        )
+        .await?,
     ))
 }
 

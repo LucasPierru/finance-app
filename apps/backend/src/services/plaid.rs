@@ -129,17 +129,56 @@ pub async fn connection_state(state: &AppState, user_id: &str) -> AppResult<Bank
     plaid_repo::connection_state(&state.db, user_id).await
 }
 
+/// A Link token to connect a new bank, or with `item_id`, to reconnect that one (update mode).
 pub async fn create_link_token(
     state: &AppState,
     user_id: &str,
     country_code: Option<&str>,
+    item_id: Option<&str>,
 ) -> AppResult<LinkTokenResponse> {
+    let plaid = client(state)?;
     let country = normalize_country_code(country_code);
-    let link_token = client(state)?
-        .create_link_token(user_id, &country)
+    let update_item = match item_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => Some(
+            plaid_repo::list_items(
+                &state.db,
+                user_id,
+                &state.config.plaid_token_encryption_secret,
+            )
+            .await?
+            .into_iter()
+            .find(|item| item.item_id == id)
+            .ok_or_else(|| AppError::not_found("Bank connection not found"))?,
+        ),
+        None => None,
+    };
+    let link_token = plaid
+        .create_link_token(
+            user_id,
+            &country,
+            update_item.as_ref().map(|item| item.access_token.as_str()),
+        )
         .await
         .map_err(upstream)?;
     Ok(LinkTokenResponse { link_token })
+}
+
+/// Why one bank's sync failed.
+enum ItemSyncError {
+    Plaid(PlaidError),
+    App(AppError),
+}
+
+impl From<PlaidError> for ItemSyncError {
+    fn from(error: PlaidError) -> Self {
+        Self::Plaid(error)
+    }
+}
+
+impl From<AppError> for ItemSyncError {
+    fn from(error: AppError) -> Self {
+        Self::App(error)
+    }
 }
 
 /// Finishes connecting a bank: exchanges Plaid Link's public token, then imports its full history.
@@ -206,21 +245,19 @@ pub async fn sync_all(state: &AppState, user_id: &str) -> AppResult<BankConnecti
 
     let mut sync_errors = Vec::new();
     for item in &items {
-        let result: AppResult<()> = async {
-            let delta = fetch_delta(plaid, &item.access_token, item.cursor.clone())
-                .await
-                .map_err(upstream)?;
+        let result: Result<(), ItemSyncError> = async {
+            let delta = fetch_delta(plaid, &item.access_token, item.cursor.clone()).await?;
             let accounts: Vec<BankAccount> = plaid
                 .account_balances(&item.access_token)
-                .await
-                .map_err(upstream)?
+                .await?
                 .into_iter()
                 .map(to_account)
                 .collect();
             let transactions: Vec<BankTransaction> = delta.upserted.into_values().collect();
             let snapshot = ItemSnapshot {
                 item_id: &item.item_id,
-                encrypted_access_token: encrypt_plaid_token(&item.access_token, secret)?,
+                encrypted_access_token: encrypt_plaid_token(&item.access_token, secret)
+                    .map_err(AppError::from)?,
                 institution_name: item.institution_name.as_deref(),
                 cursor: delta.cursor.as_deref(),
                 accounts: &accounts,
@@ -228,19 +265,35 @@ pub async fn sync_all(state: &AppState, user_id: &str) -> AppResult<BankConnecti
                 removed_transaction_ids: &delta.removed,
                 prune_missing_transactions: false,
             };
-            plaid_repo::save_snapshot(&state.db, user_id, &snapshot).await
+            Ok(plaid_repo::save_snapshot(&state.db, user_id, &snapshot).await?)
         }
         .await;
 
+        let bank = item.institution_name.as_deref().unwrap_or("A bank");
         match result {
             Ok(()) => {}
-            Err(AppError::Status(_, message)) => {
-                tracing::error!(item_id = %item.item_id, "Plaid sync skipped: {message}");
-                sync_errors.push(format!("item {}: {message}", item.item_id));
+            Err(ItemSyncError::Plaid(error)) if error.is_login_required() => {
+                tracing::warn!(item_id = %item.item_id, "Plaid sync skipped: {error}");
+                plaid_repo::set_login_required(&state.db, user_id, &item.item_id).await?;
+                sync_errors.push(format!(
+                    "{bank} needs you to sign in again. Reconnect it in Settings."
+                ));
             }
-            Err(AppError::Internal(error)) => {
+            Err(ItemSyncError::Plaid(PlaidError::Transport(error))) => {
+                tracing::error!(item_id = %item.item_id, "Plaid request failed: {error:#}");
+                sync_errors.push(format!("{bank}: couldn't reach Plaid. Try again later."));
+            }
+            Err(ItemSyncError::Plaid(error)) => {
+                tracing::error!(item_id = %item.item_id, "Plaid sync skipped: {error}");
+                sync_errors.push(format!("{bank}: {error}"));
+            }
+            Err(ItemSyncError::App(AppError::Status(_, message))) => {
+                tracing::error!(item_id = %item.item_id, "sync failed: {message}");
+                sync_errors.push(format!("{bank}: {message}"));
+            }
+            Err(ItemSyncError::App(AppError::Internal(error))) => {
                 tracing::error!(item_id = %item.item_id, "sync failed: {error:#}");
-                sync_errors.push(format!("item {}: internal error", item.item_id));
+                sync_errors.push(format!("{bank}: internal error"));
             }
         }
     }
@@ -248,7 +301,7 @@ pub async fn sync_all(state: &AppState, user_id: &str) -> AppResult<BankConnecti
     if sync_errors.len() == items.len() {
         return Err(AppError::new(
             StatusCode::BAD_GATEWAY,
-            format!("All bank syncs failed: {}", sync_errors.join("; ")),
+            sync_errors.join(" "),
         ));
     }
 

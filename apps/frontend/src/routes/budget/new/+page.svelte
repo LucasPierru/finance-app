@@ -18,16 +18,16 @@
   }
 </script>
 
-<div class="animate-fade-up mx-auto max-w-lg space-y-6">
+<div class="animate-fade-up max-w-2xl space-y-5">
   <!-- Back link -->
-  <a href="/budget" class="flex items-center gap-2 text-sm text-slate-400 transition-colors hover:text-slate-200">
+  <a href="/budget" class="inline-flex items-center gap-1.5 text-sm font-semibold text-data hover:text-ink">
     <ArrowLeft class="h-4 w-4" />
-    Back to budgets
+    Budget
   </a>
 
   <div>
-    <h1 class="text-xl font-semibold text-slate-100">New budget</h1>
-    <p class="mt-1 text-sm text-slate-400">Give your budget a name and add category limits.</p>
+    <h1 class="font-display text-[28px] leading-tight font-semibold tracking-[-0.02em]">New plan</h1>
+    <p class="mt-1 text-sm text-subtle">Set a monthly amount for each kind of spending, then your income and anything you put aside.</p>
   </div>
 
   <BudgetPlanForm categories={allCategories} oncreated={handleCreated} oncancel={handleCancel} />

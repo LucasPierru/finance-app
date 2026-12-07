@@ -30,7 +30,6 @@
   "dependencies": {
     "@finance-app/shared-types": "file:../../packages/shared-types",
     "bits-ui": "^2.18.1",
-    "chart.js": "^4.4.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-svelte": "^0.577.0",

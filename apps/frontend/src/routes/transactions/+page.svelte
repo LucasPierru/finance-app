@@ -27,9 +27,9 @@
   import EntryFormCard from "#lib/components/EntryFormCard.svelte";
   import FinanceListCard from "#lib/components/FinanceListCard.svelte";
   import BankEntriesPanel from "#lib/components/transactions/BankEntriesPanel.svelte";
-  import MonthNavigation from "#lib/components/home/MonthNavigation.svelte";
-  import SegmentedControl from "#lib/components/SegmentedControl.svelte";
-  import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "#lib/components/ui/card/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { createTransactionRequest } from "#lib/stores/ui.ts";
+  import { notify } from "#lib/stores/notifications.ts";
   import { httpPostPlaidSync } from "#lib/requests/plaid.ts";
   import type { BankConnectionState, BankTransaction } from "@finance-app/shared-types";
   import {
@@ -39,9 +39,8 @@
     categorizeBankTransaction,
     type CategorizedBankTransaction,
   } from "#lib/utils/finance-view.ts";
-  import { formatCurrency } from "#lib/utils/format.ts";
 
-  type TransactionsViewMode = "transactions" | "recurring";
+  type TransactionsViewMode = "transactions" | "uncategorized" | "recurring";
 
   let viewMode = $state<TransactionsViewMode>("transactions");
   const financeState = $derived(page.data.initialFinanceState ?? emptyFinanceState);
@@ -118,6 +117,13 @@
     goto(`?${params}`, { reset: false });
   }
 
+  const monthTitle = $derived.by(() => {
+    const [y, m] = (filters.month || getMonthKey(new Date())).split("-").map(Number);
+    return new Date(y, m - 1, 1).toLocaleDateString("en-CA", { month: "long", year: "numeric" });
+  });
+  const uncategorizedCount = $derived<number>(txSummary?.uncategorizedCount ?? 0);
+  const hasFilters = $derived(Boolean(filters.search || filters.flow || filters.minAmount || filters.maxAmount || filters.categoryId || filters.counted));
+
   function handleMonthChange(month: string) {
     navigate({ month });
   }
@@ -153,6 +159,18 @@
     await refreshAll();
   }
 
+  let syncing = $state(false);
+  async function handleSync() {
+    syncing = true;
+    try {
+      await syncBankData();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "The bank sync failed.");
+    } finally {
+      syncing = false;
+    }
+  }
+
   function handleTransactionUpdated(_updated: { transactionId: string }) {
     // Trigger a page reload to re-fetch paged transactions with the new category
     goto(page.url.href, { replace: true, refreshAll: true });
@@ -172,59 +190,32 @@
 
   $effect(() => {
     const view = page.url.searchParams.get("view");
-    const resolved: TransactionsViewMode = view === "recurring" ? "recurring" : "transactions";
+    const resolved: TransactionsViewMode = view === "recurring" || view === "uncategorized" ? view : "transactions";
     if (viewMode !== resolved) viewMode = resolved;
   });
 </script>
 
 <div class="animate-fade-up">
-  {#if bankState.connected}
-    <div class="mb-4 md:hidden">
-      <SegmentedControl
-        items={[
-          { id: "transactions", label: "Transactions", href: `?view=transactions` },
-          { id: "recurring", label: "Recurring", href: `?view=recurring` },
-        ]}
-        active={viewMode}
-      />
+  <header class="mb-[18px] flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="font-display text-[28px] leading-[1.1] font-semibold tracking-[-0.02em] md:text-[32px]">Transactions</h1>
+      <p class="text-sm text-subtle">
+        {[
+          monthTitle,
+          pagedTransactions && viewMode === "transactions" && !hasFilters ? `${pagedTransactions.total} transaction${pagedTransactions.total === 1 ? "" : "s"}` : "",
+          uncategorizedCount > 0 ? `${uncategorizedCount} without a category` : "",
+        ].filter(Boolean).join(" · ")}
+      </p>
     </div>
-  {/if}
-
-  <MonthNavigation value={filters.month} onchange={handleMonthChange} />
-
-  <div class="grid grid-cols-2 gap-3 mt-4 mb-5">
-    <Card>
-      <CardHeader class="p-3 pb-2 md:p-5 md:pb-2">
-        <CardDescription class="text-xs md:text-sm">Income</CardDescription>
-        <CardTitle class="text-lg md:text-2xl text-emerald-400">{formatCurrency(txSummary?.totalIncome ?? 0)}</CardTitle>
-      </CardHeader>
-    </Card>
-    <Card>
-      <CardHeader class="p-3 pb-2 md:p-5 md:pb-2">
-        <CardDescription class="text-xs md:text-sm">Expenses</CardDescription>
-        <CardTitle class="text-lg md:text-2xl text-rose-400">{formatCurrency(txSummary?.totalExpenses ?? 0)}</CardTitle>
-      </CardHeader>
-    </Card>
-  </div>
-
-  {#if !bankState.connected}
-    <Card class="mb-5">
-      <CardHeader>
-        <CardTitle>Manual Transactions</CardTitle>
-        <CardDescription>
-          No bank connected. Add your income and expense entries manually from this page.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <EntryFormCard variant="income" />
-        <EntryFormCard variant="expense" />
-        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          <FinanceListCard variant="income" />
-          <FinanceListCard variant="expense" />
-        </div>
-      </CardContent>
-    </Card>
-  {/if}
+    <div class="flex flex-wrap gap-2.5">
+      {#if bankState.connected}
+        <Button variant="outline" size="lg" onclick={handleSync} disabled={syncing}>{syncing ? "Syncing…" : "Sync now"}</Button>
+      {/if}
+      <Button size="lg" onclick={() => createTransactionRequest.update((n) => n + 1)}>
+        <span class="sm:hidden">Add</span><span class="hidden sm:inline">Add transaction</span>
+      </Button>
+    </div>
+  </header>
 
   <BankEntriesPanel
     connected={bankState.connected}
@@ -238,8 +229,14 @@
     serverPage={pagedTransactions?.page ?? 1}
     serverTotalPages={pagedTransactions?.totalPages ?? 1}
     serverTotal={pagedTransactions?.total ?? 0}
+    totalIncome={txSummary?.totalIncome ?? 0}
+    totalExpenses={txSummary?.totalExpenses ?? 0}
+    transferCount={txSummary?.transferCount ?? 0}
+    {uncategorizedCount}
+    accounts={bankState.accounts}
+    month={filters.month}
+    onMonthChange={handleMonthChange}
     filters={{ flow: filters.flow, search: searchInput, minAmount: filters.minAmount, maxAmount: filters.maxAmount, categoryId: filters.categoryId, subCategoryId: filters.subCategoryId, counted: filters.counted ?? "", sortBy: filters.sortBy, sortDir: filters.sortDir }}
-    onRefresh={syncBankData}
     onModeChange={(next) => {
       viewMode = next;
       goto(`?${new URLSearchParams({ ...Object.fromEntries(page.url.searchParams), view: next })}`, {
@@ -253,4 +250,19 @@
     onTransactionUpdated={handleTransactionUpdated}
     onTransactionDeleted={handleTransactionDeleted}
   />
+
+  {#if !bankState.connected}
+    <section class="mt-6 rounded-[10px] border border-line bg-panel p-5" aria-labelledby="manual-title">
+      <h2 id="manual-title" class="font-display text-lg font-semibold">Regular income and expenses</h2>
+      <p class="mt-1 text-sm text-subtle">Without a bank, enter what comes in and goes out each month. Budgets and projections use these.</p>
+      <div class="mt-4 space-y-4">
+        <EntryFormCard variant="income" />
+        <EntryFormCard variant="expense" />
+        <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <FinanceListCard variant="income" />
+          <FinanceListCard variant="expense" />
+        </div>
+      </div>
+    </section>
+  {/if}
 </div>

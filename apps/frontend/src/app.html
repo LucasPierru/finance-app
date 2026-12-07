@@ -1,9 +1,20 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="day">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script>
+      // Set the theme before the first paint (see src/lib/stores/theme.ts), so Night doesn't flash Day.
+      (function () {
+        try {
+          var stored = localStorage.getItem("finance_theme");
+          var choice = stored === "day" || stored === "night" || stored === "auto" ? stored : stored === "light" ? "day" : stored ? "night" : "auto";
+          var night = choice === "night" || (choice === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.setAttribute("data-theme", night ? "night" : "day");
+        } catch (e) {}
+      })();
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

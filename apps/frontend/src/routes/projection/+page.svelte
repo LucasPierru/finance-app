@@ -1,7 +1,8 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import WealthSwitch from "#lib/components/shell/WealthSwitch.svelte";
+  import { untrack } from "svelte";
   import { page } from "$app/state";
   import {
     investmentSettings,
@@ -10,20 +11,15 @@
     calculateProjection,
   } from "#lib/stores/finance.js";
   import type { ProjectionPoint } from "#lib/stores/finance.js";
-  import { theme } from "#lib/stores/theme.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import { Label } from "#lib/components/ui/label/index.ts";
   import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
-  import { cssHsl } from "#lib/utils/chart.ts";
-  import { formatCurrency } from "#lib/utils/format.ts";
+  import { formatMoney } from "#lib/utils/money.ts";
+  import ProjectionChart, { type Series } from "#lib/components/projection/ProjectionChart.svelte";
   import { planMonthlyExpenses, planMonthlyIncome } from "#lib/utils/budget.ts";
   import type { BudgetPlan } from "@finance-app/shared-types";
-  import { Flame, AlertTriangle, Calculator } from "lucide-svelte";
+  import { AlertTriangle } from "lucide-svelte";
 
   const budgetPlans = $derived<BudgetPlan[]>(page.data.budgetPlans ?? []);
-
-  let chartCanvas = $state<HTMLCanvasElement | undefined>(undefined);
-  let chartInstance = $state<import("chart.js").Chart | undefined>(undefined);
 
   let selectedPlanId = $state<string>(
     untrack(() => {
@@ -83,485 +79,212 @@
     return null;
   });
 
-  // All chart data captured as a single derived so the effect tracks one dependency
-  const chartData = $derived({
-    base: baseProjection,
-    bear: bearProjection,
-    bull: bullProjection,
-    annualReturn: $investmentSettings.annualReturn,
-    bearReturn,
-    bullReturn,
-    bearEnabled,
-    bullEnabled,
-    targetAmount,
-    showRealValues,
-    inflationRate,
+  const startYear = new Date().getFullYear();
+  const adjust = (points: ProjectionPoint[]) => points.map((p) => Math.round(realValue(p.balance, p.year)));
+
+  const series = $derived.by<Series[]>(() => {
+    const out: Series[] = [];
+    if (bullEnabled && bullProjection) out.push({ id: "bull", label: `Optimistic ${bullReturn}%`, values: adjust(bullProjection) });
+    out.push({ id: "base", label: `Base ${$investmentSettings.annualReturn}%`, values: adjust(baseProjection), main: true });
+    if (bearEnabled && bearProjection) out.push({ id: "bear", label: `Pessimistic ${bearReturn}%`, values: adjust(bearProjection), dashed: true });
+    return out;
   });
 
-  function fmtK(n: number): string {
-    const abs = Math.abs(n);
-    if (abs >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
-    if (abs >= 1_000) return (n / 1_000).toFixed(1) + "k";
-    return n.toFixed(0);
+  function yearReached(points: ProjectionPoint[] | null): number | null {
+    if (!points || targetAmount <= 0) return null;
+    return points.find((p) => realValue(p.balance, p.year) >= targetAmount)?.year ?? null;
   }
+  const bullYear = $derived(yearReached(bullProjection));
+  const bearYear = $derived(yearReached(bearProjection));
 
-  type ChartData = typeof chartData;
-
-  function adjustedPoint(p: ProjectionPoint, data: ChartData): number {
-    if (!data.showRealValues || p.year === 0) return p.balance;
-    return p.balance / Math.pow(1 + data.inflationRate / 100, p.year);
-  }
-
-  async function renderChart(data: ChartData) {
-    if (!chartCanvas) return;
-    const { Chart, registerables } = await import("chart.js");
-    Chart.register(...registerables);
-    if (chartInstance) chartInstance.destroy();
-
-    const labels = data.base.map((p) => `Yr ${p.year}`);
-
-    const datasets: import("chart.js").ChartDataset<"line">[] = [
-      {
-        label: `Base (${data.annualReturn}%)`,
-        data: data.base.map((p) => Math.round(adjustedPoint(p, data))),
-        borderColor: cssHsl("--chart-1"),
-        backgroundColor: cssHsl("--chart-1", 0.12),
-        borderWidth: 2.5,
-        pointBackgroundColor: cssHsl("--chart-1"),
-        pointRadius: 3,
-        pointHoverRadius: 6,
-        fill: true,
-        tension: 0.4,
-      },
-    ];
-
-    if (data.bearEnabled && data.bear) {
-      datasets.push({
-        label: `Pessimistic (${data.bearReturn}%)`,
-        data: data.bear.map((p) => Math.round(adjustedPoint(p, data))),
-        borderColor: cssHsl("--chart-3"),
-        backgroundColor: "transparent",
-        borderWidth: 2,
-        borderDash: [5, 3],
-        pointBackgroundColor: cssHsl("--chart-3"),
-        pointRadius: 2,
-        pointHoverRadius: 5,
-        fill: false,
-        tension: 0.4,
-      });
+  const endValue = $derived(Math.round(realValue(baseProjection[baseProjection.length - 1]?.balance ?? 0, $investmentSettings.years)));
+  /** $1.33 million, $482,000: a projection isn't precise to the dollar. */
+  const roughly = (value: number) =>
+    value >= 1_000_000 ? `$${(value / 1_000_000).toFixed(2)} million` : formatMoney(Math.round(value / 1000) * 1000);
+  const headline = $derived.by(() => {
+    if (activeSurplus <= 0 && $investmentSettings.initialAmount <= 0) return "Nothing left to invest yet";
+    if (targetAmount > 0) {
+      return fireYear !== null
+        ? `Your ${formatMoney(targetAmount)} target around ${startYear + fireYear}`
+        : `Your ${formatMoney(targetAmount)} target is past ${startYear + $investmentSettings.years}`;
     }
-
-    if (data.bullEnabled && data.bull) {
-      datasets.push({
-        label: `Optimistic (${data.bullReturn}%)`,
-        data: data.bull.map((p) => Math.round(adjustedPoint(p, data))),
-        borderColor: cssHsl("--chart-2"),
-        backgroundColor: "transparent",
-        borderWidth: 2,
-        pointBackgroundColor: cssHsl("--chart-2"),
-        pointRadius: 2,
-        pointHoverRadius: 5,
-        fill: false,
-        tension: 0.4,
-      });
-    }
-
-    if (data.targetAmount > 0) {
-      datasets.push({
-        label: `Target ($${fmtK(data.targetAmount)})`,
-        data: Array<number>(labels.length).fill(data.targetAmount),
-        borderColor: cssHsl("--chart-4"),
-        backgroundColor: "transparent",
-        borderWidth: 1.5,
-        borderDash: [6, 4],
-        pointRadius: 0,
-        pointHoverRadius: 0,
-        fill: false,
-        tension: 0,
-      });
-    }
-
-    chartInstance = new Chart(chartCanvas, {
-      type: "line",
-      data: { labels, datasets },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: {
-            display: true,
-            labels: {
-              color: cssHsl("--muted-foreground"),
-              font: { family: "Plus Jakarta Sans", size: 12 },
-              boxWidth: 12,
-              boxHeight: 12,
-              padding: 16,
-              usePointStyle: true,
-            },
-          },
-          tooltip: {
-            backgroundColor: cssHsl("--secondary"),
-            borderColor: cssHsl("--border"),
-            borderWidth: 1,
-            titleColor: cssHsl("--foreground"),
-            bodyColor: cssHsl("--muted-foreground"),
-            titleFont: { family: "Bricolage Grotesque", size: 13, weight: 600 },
-            bodyFont: { family: "Plus Jakarta Sans", size: 13 },
-            padding: 10,
-            callbacks: {
-              label: (ctx) => `  ${ctx.dataset.label}: $${fmtK(ctx.raw as number)}`,
-            },
-          },
-        },
-        scales: {
-          x: {
-            grid: { color: cssHsl("--border", 0.6) },
-            ticks: { color: cssHsl("--muted-foreground"), font: { family: "Plus Jakarta Sans", size: 11 } },
-          },
-          y: {
-            grid: { color: cssHsl("--border", 0.6) },
-            ticks: {
-              color: cssHsl("--muted-foreground"),
-              font: { family: "Plus Jakarta Sans", size: 11 },
-              callback: (v) => "$" + fmtK(v as number),
-            },
-          },
-        },
-      },
-    });
-  }
-
-  $effect(() => {
-    $theme;
-    const data = chartData;
-    if (chartCanvas) renderChart(data);
+    return `About ${roughly(endValue)} by ${startYear + $investmentSettings.years}`;
   });
+  const explanation = $derived(
+    `Base scenario at ${$investmentSettings.annualReturn}%` +
+      (showRealValues ? `, in today's dollars (${inflationRate}% inflation)` : "") +
+      `. Starts from ${formatMoney($investmentSettings.initialAmount)} and adds ${formatMoney(Math.max(activeSurplus, 0))} a month` +
+      (selectedPlan ? ` from ${selectedPlan.name}` : " from your income and expenses") +
+      ($investmentSettings.incomeGrowth ? `, with income growing ${$investmentSettings.incomeGrowth}% a year.` : "."),
+  );
 
-  onMount(() => {
-    renderChart(chartData);
-  });
+  const scenarioYear = (y: number | null, enabled: boolean) =>
+    !enabled ? "Off" : targetAmount <= 0 ? "" : y === null ? `After ${startYear + $investmentSettings.years}` : `${startYear + y}`;
+
+  // Every 5 years, and the last one.
+  const tableRows = $derived(
+    baseProjection.filter((p) => p.year > 0 && (p.year % 5 === 0 || p.year === $investmentSettings.years)),
+  );
 </script>
 
-<div class="animate-fade-up">
-  <!-- Budget plan source selector -->
-  {#if budgetPlans.length > 0}
-    <div class="mb-5 flex items-center gap-3 rounded-xl border border-[#252a3a] bg-[#13161e] px-4 py-3">
-      <span class="text-sm text-slate-400 shrink-0">Income source</span>
-      <div class="h-9 max-w-xs">
-        <Select type="single" bind:value={selectedPlanId}>
-          <SelectTrigger class="w-full h-full text-sm">
-            {selectedPlanId === ""
-              ? "Finance data (automatic)"
-              : (budgetPlans.find((p) => p.id === selectedPlanId)?.isFavorite ? "★ " : "") +
-                (budgetPlans.find((p) => p.id === selectedPlanId)?.name ?? "")}
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="" label="Finance data (automatic)" />
-            {#each budgetPlans as plan (plan.id)}
-              <SelectItem value={plan.id} label="{plan.isFavorite ? '★ ' : ''}{plan.name}" />
-            {/each}
-          </SelectContent>
-        </Select>
-      </div>
-      {#if selectedPlan}
-        <span class="text-xs text-slate-500">
-          {formatCurrency(budgetMonthlyIncome)}/mo income · {formatCurrency(budgetMonthlyExpenses)}/mo expenses
-        </span>
-      {/if}
-    </div>
-  {/if}
+{#snippet field(id: string, label: string, hint: string = "")}
+  <label for={id} class="text-sm font-medium">{label}{#if hint}<span class="block text-[13px] font-normal text-subtle">{hint}</span>{/if}</label>
+{/snippet}
 
-  <!-- Base settings -->
-  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
-    <div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-4">
-      <Label for="annual-return" class="mb-2 block">Annual Return %</Label>
-      <Input
-        id="annual-return"
-        type="number"
-        bind:value={$investmentSettings.annualReturn}
-        min="0"
-        max="50"
-        step="0.5"
-        class="h-10 text-base font-semibold"
-      />
-    </div>
-    <div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-4">
-      <Label for="time-horizon" class="mb-2 block">Time Horizon (yrs)</Label>
-      <Input
-        id="time-horizon"
-        type="number"
-        bind:value={$investmentSettings.years}
-        min="1"
-        max="50"
-        class="h-10 text-base font-semibold"
-      />
-    </div>
-    <div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-4">
-      <Label for="starting-amount" class="mb-2 block">Starting Amount</Label>
-      <Input
-        id="starting-amount"
-        type="number"
-        bind:value={$investmentSettings.initialAmount}
-        min="0"
-        class="h-10 text-base font-semibold"
-      />
-    </div>
-    <div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-4">
-      <Label for="dividend-yield" class="mb-2 block">Dividend Yield %</Label>
-      <Input
-        id="dividend-yield"
-        type="number"
-        bind:value={$investmentSettings.dividendYield}
-        min="0"
-        max="20"
-        step="0.1"
-        class="h-10 text-base font-semibold"
-      />
-    </div>
-    <div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-4">
-      <Label for="income-growth" class="mb-2 block">Income Growth %</Label>
-      <Input
-        id="income-growth"
-        type="number"
-        bind:value={$investmentSettings.incomeGrowth}
-        min="-10"
-        max="20"
-        step="0.1"
-        class="h-10 text-base font-semibold"
-      />
-    </div>
-    <div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-4">
-      <Label for="expense-growth" class="mb-2 block">Expense Growth %</Label>
-      <Input
-        id="expense-growth"
-        type="number"
-        bind:value={$investmentSettings.expenseGrowth}
-        min="-10"
-        max="20"
-        step="0.1"
-        class="h-10 text-base font-semibold"
-      />
-    </div>
-    <div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-4 flex flex-col justify-between">
-      <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-2">
-        Monthly Investment
-        {#if selectedPlan}
-          <span class="ml-1 normal-case font-normal text-slate-600">({selectedPlan.name})</span>
-        {/if}
-      </p>
-      <span class="font-display text-xl font-700 {activeSurplus >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
-        {formatCurrency(activeSurplus)}
-      </span>
-    </div>
-    <!-- FIRE target -->
-    <div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-4">
-      <Label for="fire-target" class="mb-2 flex items-center gap-1.5">
-        <Flame class="w-3.5 h-3.5 text-amber-400" />
-        FIRE Target ($)
-      </Label>
-      <Input
-        id="fire-target"
-        type="number"
-        bind:value={$investmentSettings.fiTarget}
-        min="0"
-        step="10000"
-        placeholder="e.g. 1000000"
-        class="h-10 text-base font-semibold"
-      />
-    </div>
-  </div>
+<div class="animate-fade-up space-y-5">
+  <WealthSwitch current="projection" />
+  <header>
+    <h1 class="font-display text-[28px] leading-tight font-semibold tracking-[-0.02em] md:text-[32px]">{headline}</h1>
+    <p class="mt-1 max-w-3xl text-subtle">{explanation}</p>
+  </header>
 
   {#if activeSurplus < 0}
-    <div
-      class="flex items-center gap-2.5 bg-rose-500/10 border border-rose-500/25 rounded-xl px-4 py-3 mb-5 text-rose-400 text-sm"
-    >
-      <AlertTriangle class="w-4 h-4 shrink-0" />
-      {#if selectedPlan}
-        Your budget expenses exceed income by <strong>{formatCurrency(Math.abs(activeSurplus))}/mo</strong>. Adjust your budget to start investing.
-      {:else}
-        Your expenses exceed revenue by <strong>{formatCurrency(Math.abs(activeSurplus))}/mo</strong>. Reduce costs to start investing.
-      {/if}
+    <div class="flex items-start gap-2.5 rounded-[10px] border border-signal-line bg-signal-soft px-4 py-3 text-sm text-signal-text" role="status">
+      <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
+      <span>
+        {selectedPlan ? `${selectedPlan.name} plans` : "Your expenses are"} <strong>{formatMoney(Math.abs(activeSurplus))} a month</strong> more than
+        {selectedPlan ? "its income" : "your income"}, so nothing is added.
+        {#if selectedPlan}<a href="/budget" class="font-semibold underline">Adjust the plan</a>{/if}
+      </span>
     </div>
   {/if}
 
-  <!-- Scenario comparison -->
-  <div class="mb-5">
-    <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Scenario Comparison</p>
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-      <!-- Pessimistic -->
-      <div
-        class="bg-[#13161e] border rounded-xl p-4 transition-opacity {bearEnabled
-          ? 'border-[#252a3a]'
-          : 'border-[#252a3a] opacity-50'}"
-      >
-        <div class="flex items-center justify-between mb-3">
-          <div class="flex items-center gap-2">
-            <span class="inline-block w-5 border-t-2 border-dashed" style="border-color: hsl(var(--chart-3))"></span>
-            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pessimistic</span>
-          </div>
-          <button
-            onclick={() => toggle("showPessimistic")}
-            class="w-5 h-5 rounded border transition-colors flex items-center justify-center text-xs
-              {bearEnabled
-              ? 'bg-[#3b82f6]/20 border-[#3b82f6]/50 text-blue-400'
-              : 'border-[#252a3a] text-slate-600'}"
-            aria-label="Toggle pessimistic scenario"
-          >
-            {#if bearEnabled}✓{/if}
+  <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <section class="min-w-0 rounded-[10px] border border-line bg-panel px-6 py-5" aria-label="Projection chart">
+      <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Scenarios">
+          <span class="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-3.5 text-sm font-semibold text-canvas">
+            <span class="h-0.5 w-4 bg-data" aria-hidden="true"></span>Base {$investmentSettings.annualReturn}%
+          </span>
+          <button type="button" aria-pressed={bullEnabled} onclick={() => toggle("showOptimistic")}
+            class="inline-flex h-10 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold {bullEnabled ? 'border-control bg-panel-2' : 'border-line text-subtle'}">
+            <span class="h-0.5 w-4 bg-subtle" aria-hidden="true"></span>Optimistic {bullReturn}%
+          </button>
+          <button type="button" aria-pressed={bearEnabled} onclick={() => toggle("showPessimistic")}
+            class="inline-flex h-10 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold {bearEnabled ? 'border-control bg-panel-2' : 'border-line text-subtle'}">
+            <span class="w-4 border-t-2 border-dashed border-subtle" aria-hidden="true"></span>Pessimistic {bearReturn}%
           </button>
         </div>
-        <Input
-          type="number"
-          bind:value={$investmentSettings.pessimisticReturn}
-          min="0"
-          max="50"
-          step="0.5"
-          disabled={!bearEnabled}
-          class="h-9 text-base font-semibold mb-1"
-        />
-        <span class="text-xs text-slate-600">Annual return %</span>
+        <div class="inline-flex rounded-md border border-line bg-panel-2 p-1" role="radiogroup" aria-label="Dollars">
+          {#each [{ real: false, l: "Future dollars" }, { real: true, l: "Today's dollars" }] as opt (opt.l)}
+            <button type="button" role="radio" aria-checked={showRealValues === opt.real}
+              onclick={() => { if (showRealValues !== opt.real) toggle("showRealValues"); }}
+              class="h-9 rounded px-3 text-sm font-semibold {showRealValues === opt.real ? 'bg-panel text-ink shadow-sm' : 'text-subtle hover:text-ink'}">{opt.l}</button>
+          {/each}
+        </div>
       </div>
 
-      <!-- Base (always on) -->
-      <div class="bg-[#13161e] border border-[#3b82f6]/30 rounded-xl p-4">
-        <div class="flex items-center justify-between mb-3">
-          <div class="flex items-center gap-2">
-            <span class="inline-block w-5 border-t-2" style="border-color: hsl(var(--chart-1))"></span>
-            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Base</span>
+      <ProjectionChart {series} {startYear} target={targetAmount} targetYear={fireYear} />
+
+      <dl class="mt-2 grid gap-x-6 gap-y-1 border-t border-rule pt-3 text-sm sm:grid-cols-3">
+        {#each [{ l: `Optimistic ${bullReturn}%`, v: scenarioYear(bullYear, bullEnabled) }, { l: `Base ${$investmentSettings.annualReturn}%`, v: scenarioYear(fireYear, true) }, { l: `Pessimistic ${bearReturn}%`, v: scenarioYear(bearYear, bearEnabled) }] as row (row.l)}
+          {#if row.v}
+            <div class="flex justify-between gap-3 sm:block">
+              <dt class="text-subtle">{row.l}{targetAmount > 0 ? " reaches the target" : ""}</dt>
+              <dd class="font-semibold">{row.v}</dd>
+            </div>
+          {/if}
+        {/each}
+      </dl>
+    </section>
+
+    <section class="rounded-[10px] border border-line bg-panel px-5 py-5" aria-labelledby="assumptions-title">
+      <h2 id="assumptions-title" class="font-display text-lg font-semibold">Assumptions</h2>
+      <div class="mt-4 space-y-4">
+        <div class="space-y-1.5">
+          <span class="text-sm font-medium" id="source-label">Monthly saving from</span>
+          {#if budgetPlans.length > 0}
+            <Select type="single" bind:value={selectedPlanId}>
+              <SelectTrigger class="w-full" aria-labelledby="source-label">
+                {selectedPlan ? `${selectedPlan.isFavorite ? "★ " : ""}${selectedPlan.name}` : "Income and expenses"}
+              </SelectTrigger>
+              <SelectContent>
+                {#each budgetPlans as plan (plan.id)}
+                  <SelectItem value={plan.id} label="{plan.isFavorite ? '★ ' : ''}{plan.name}" />
+                {/each}
+                <SelectItem value="" label="Income and expenses" />
+              </SelectContent>
+            </Select>
+          {/if}
+          <p class="tabular font-display text-2xl font-semibold">{formatMoney(activeSurplus)} <span class="font-sans text-sm font-normal text-subtle">a month</span></p>
+          {#if selectedPlan}
+            <p class="text-[13px] text-subtle">{formatMoney(budgetMonthlyIncome)} in, {formatMoney(budgetMonthlyExpenses)} planned out.</p>
+          {/if}
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 border-t border-rule pt-4">
+          <div class="col-span-2 space-y-1.5">
+            {@render field("starting-amount", "Starting amount")}
+            <Input id="starting-amount" type="number" bind:value={$investmentSettings.initialAmount} min="0" step="100" />
           </div>
-          <span class="text-xs text-slate-600">Always on</span>
-        </div>
-        <p class="font-display text-xl font-700 text-white mb-1">{$investmentSettings.annualReturn}%</p>
-        <span class="text-xs text-slate-600">From settings above</span>
-      </div>
-
-      <!-- Optimistic -->
-      <div
-        class="bg-[#13161e] border rounded-xl p-4 transition-opacity {bullEnabled
-          ? 'border-[#252a3a]'
-          : 'border-[#252a3a] opacity-50'}"
-      >
-        <div class="flex items-center justify-between mb-3">
-          <div class="flex items-center gap-2">
-            <span class="inline-block w-5 border-t-2" style="border-color: hsl(var(--chart-2))"></span>
-            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Optimistic</span>
+          <div class="space-y-1.5">
+            {@render field("annual-return", "Return, %")}
+            <Input id="annual-return" type="number" bind:value={$investmentSettings.annualReturn} min="0" max="50" step="0.5" />
           </div>
-          <button
-            onclick={() => toggle("showOptimistic")}
-            class="w-5 h-5 rounded border transition-colors flex items-center justify-center text-xs
-              {bullEnabled
-              ? 'bg-[#3b82f6]/20 border-[#3b82f6]/50 text-blue-400'
-              : 'border-[#252a3a] text-slate-600'}"
-            aria-label="Toggle optimistic scenario"
-          >
-            {#if bullEnabled}✓{/if}
-          </button>
+          <div class="space-y-1.5">
+            {@render field("time-horizon", "Years")}
+            <Input id="time-horizon" type="number" bind:value={$investmentSettings.years} min="1" max="50" />
+          </div>
+          <div class="space-y-1.5">
+            {@render field("bull-return", "Optimistic, %")}
+            <Input id="bull-return" type="number" bind:value={$investmentSettings.optimisticReturn} min="0" max="50" step="0.5" disabled={!bullEnabled} />
+          </div>
+          <div class="space-y-1.5">
+            {@render field("bear-return", "Pessimistic, %")}
+            <Input id="bear-return" type="number" bind:value={$investmentSettings.pessimisticReturn} min="0" max="50" step="0.5" disabled={!bearEnabled} />
+          </div>
+          <div class="space-y-1.5">
+            {@render field("income-growth", "Income growth, %")}
+            <Input id="income-growth" type="number" bind:value={$investmentSettings.incomeGrowth} min="-10" max="20" step="0.1" />
+          </div>
+          <div class="space-y-1.5">
+            {@render field("expense-growth", "Spending growth, %")}
+            <Input id="expense-growth" type="number" bind:value={$investmentSettings.expenseGrowth} min="-10" max="20" step="0.1" />
+          </div>
+          <div class="space-y-1.5">
+            {@render field("dividend-yield", "Dividends, %")}
+            <Input id="dividend-yield" type="number" bind:value={$investmentSettings.dividendYield} min="0" max="20" step="0.1" />
+          </div>
+          {#if showRealValues}
+            <div class="space-y-1.5">
+              {@render field("inflation", "Inflation, %")}
+              <Input id="inflation" type="number" bind:value={$investmentSettings.inflationRate} min="0" max="20" step="0.1" />
+            </div>
+          {/if}
         </div>
-        <Input
-          type="number"
-          bind:value={$investmentSettings.optimisticReturn}
-          min="0"
-          max="50"
-          step="0.5"
-          disabled={!bullEnabled}
-          class="h-9 text-base font-semibold mb-1"
-        />
-        <span class="text-xs text-slate-600">Annual return %</span>
+
+        <div class="space-y-1.5 border-t border-rule pt-4">
+          {@render field("fire-target", "Target", "The amount that would cover your spending. Leave 0 for none.")}
+          <Input id="fire-target" type="number" bind:value={$investmentSettings.fiTarget} min="0" step="10000" placeholder="e.g. 1000000" />
+        </div>
       </div>
-    </div>
+    </section>
   </div>
 
-  <!-- FIRE milestone -->
-  {#if targetAmount > 0}
-    <div
-      class="flex items-center gap-2.5 rounded-xl border px-4 py-3 mb-5 text-sm
-        {fireYear !== null
-        ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
-        : 'bg-amber-500/10 border-amber-500/25 text-amber-400'}"
-    >
-      <Flame class="w-4 h-4 shrink-0" />
-      {#if fireYear !== null}
-        At your base return of <strong class="mx-0.5">{$investmentSettings.annualReturn}%</strong>, you reach your
-        <strong class="mx-0.5">{formatCurrency(targetAmount)}</strong> goal in
-        <strong class="mx-0.5">Year {fireYear}</strong>{showRealValues ? " (inflation-adjusted)" : ""}.
-      {:else}
-        Your <strong class="mx-0.5">{formatCurrency(targetAmount)}</strong> goal is not reached within your
-        <strong class="mx-0.5">{$investmentSettings.years}-year</strong> horizon at the base rate. Try extending the horizon or increasing the return.
-      {/if}
-    </div>
-  {/if}
-
-  <!-- Chart display options + chart -->
-  <div class="bg-[#13161e] border border-[#252a3a] rounded-xl p-5 mb-5">
-    <!-- Display options bar -->
-    <div class="flex items-center gap-3 mb-4">
-      <button
-        onclick={() => toggle("showRealValues")}
-        class="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors
-          {showRealValues
-          ? 'bg-violet-500/15 border-violet-500/35 text-violet-400'
-          : 'bg-[#1c2030] border-[#252a3a] text-slate-400 hover:text-slate-300'}"
-      >
-        <Calculator class="w-3.5 h-3.5" />
-        {showRealValues ? "Real values" : "Nominal values"}
-      </button>
-      {#if showRealValues}
-        <div class="flex items-center gap-2 text-xs text-slate-400">
-          <span>Inflation</span>
-          <Input
-            type="number"
-            bind:value={$investmentSettings.inflationRate}
-            min="0"
-            max="20"
-            step="0.1"
-            class="w-20 h-7 text-sm py-0"
-          />
-          <span>%/yr</span>
-        </div>
-      {/if}
-    </div>
-    <div style="height:340px">
-      <canvas bind:this={chartCanvas}></canvas>
-    </div>
-  </div>
-
-  <!-- Milestone table -->
-  <div class="bg-[#13161e] border border-[#252a3a] rounded-xl overflow-hidden">
-    <div
-      class="grid grid-cols-4 px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-[#1c2030] border-b border-[#252a3a]"
-    >
-      <span>Year</span>
-      <span>Portfolio Value{showRealValues ? " (real)" : ""}</span>
-      <span>Total Invested</span>
-      <span>Gain</span>
-    </div>
-    {#each baseProjection as row}
-      {#if row.year % 5 === 0 || row.year === 1}
-        {@const adjustedBalance = Math.round(realValue(row.balance, row.year))}
-        {@const adjustedInvested = Math.round(realValue(row.totalInvested, row.year))}
-        {@const gain = adjustedBalance - adjustedInvested}
-        {@const isFireYear = targetAmount > 0 && fireYear === row.year}
-        <div
-          class="grid grid-cols-4 px-5 py-3.5 text-sm border-b border-[#1c2030] last:border-none
-                    hover:bg-[#1c2030] transition-colors items-center
-                    {row.year === $investmentSettings.years ? 'bg-[#3b82f6]/10 border-[#3b82f6]/25' : ''}
-                    {isFireYear ? 'bg-amber-500/8 border-amber-500/20' : ''}"
-        >
-          <span class="inline-flex items-center gap-2">
-            <span class="bg-[#1c2030] border border-[#252a3a] rounded-md px-2 py-0.5 text-xs text-slate-400"
-              >Yr {row.year}</span
-            >
-            {#if isFireYear}
-              <Flame class="w-3.5 h-3.5 text-amber-400" />
-            {/if}
-          </span>
-          <span class="font-display font-700 text-[#3b82f6]">{formatCurrency(adjustedBalance)}</span>
-          <span class="text-slate-500">{formatCurrency(Math.max(0, adjustedInvested))}</span>
-          <span class="{gain > 0 ? 'text-emerald-400' : 'text-rose-400'} font-medium">
-            {gain > 0 ? "+" : ""}{formatCurrency(gain)}
-          </span>
-        </div>
-      {/if}
-    {/each}
-  </div>
+  <section class="overflow-x-auto rounded-[10px] border border-line bg-panel" aria-labelledby="table-title">
+    <h2 id="table-title" class="sr-only">Value by year</h2>
+    <table class="w-full min-w-[520px] text-sm">
+      <thead>
+        <tr class="text-left text-[13px] text-subtle">
+          <th class="px-5 pt-4 pb-2 font-medium">Year</th>
+          {#if bearEnabled}<th class="px-5 pt-4 pb-2 text-right font-medium">Pessimistic</th>{/if}
+          <th class="px-5 pt-4 pb-2 text-right font-medium">Base</th>
+          {#if bullEnabled}<th class="px-5 pt-4 pb-2 text-right font-medium">Optimistic</th>{/if}
+          <th class="px-5 pt-4 pb-2 text-right font-medium">You put in</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each tableRows as row (row.year)}
+          {@const reached = targetAmount > 0 && fireYear !== null && row.year >= fireYear && row.year - 5 < fireYear}
+          <tr class="border-t border-rule {reached ? 'bg-panel-2' : ''}">
+            <td class="px-5 py-3"><span class="font-medium">{startYear + row.year}</span> <span class="text-subtle">· year {row.year}</span></td>
+            {#if bearEnabled && bearProjection}<td class="tabular px-5 py-3 text-right">{formatMoney(realValue(bearProjection[row.year]?.balance ?? 0, row.year), { bare: true })}</td>{/if}
+            <td class="tabular px-5 py-3 text-right font-semibold">{formatMoney(realValue(row.balance, row.year), { bare: true })}</td>
+            {#if bullEnabled && bullProjection}<td class="tabular px-5 py-3 text-right">{formatMoney(realValue(bullProjection[row.year]?.balance ?? 0, row.year), { bare: true })}</td>{/if}
+            <td class="tabular px-5 py-3 text-right text-subtle">{formatMoney(Math.max(0, realValue(row.totalInvested, row.year)), { bare: true })}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </section>
 </div>

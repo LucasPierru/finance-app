@@ -6,6 +6,6 @@
   let { class: className = "", children }: { class?: string; children?: any } = $props();
 </script>
 
-<p class={cn("text-sm text-slate-500", className)}>
+<p class={cn("text-sm text-subtle", className)}>
   {@render children?.()}
 </p>

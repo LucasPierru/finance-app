@@ -45,8 +45,8 @@
     <Drawer.Content>
       <Drawer.Header class="text-left">
         <div class="flex items-center gap-3">
-          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-500/10">
-            <Trash2 class="h-5 w-5 text-rose-400" />
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-signal-soft">
+            <Trash2 class="h-5 w-5 text-signal-text" />
           </div>
           <div>
             <Drawer.Title>{title}</Drawer.Title>
@@ -70,16 +70,16 @@
   <Dialog.Root bind:open>
     <Dialog.Content class="max-w-sm" showCloseButton={false}>
       <div class="flex flex-col items-center gap-4 pt-2 text-center">
-        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/10">
-          <Trash2 class="h-6 w-6 text-rose-400" />
+        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-signal-soft">
+          <Trash2 class="h-6 w-6 text-signal-text" />
         </div>
 
         <div class="space-y-1.5">
-          <h2 class="text-base font-semibold text-slate-100">{title}</h2>
+          <h2 class="font-display text-lg font-semibold text-ink">{title}</h2>
           {#if description}
-            <p class="text-sm text-slate-400">{description}</p>
+            <p class="text-sm text-subtle">{description}</p>
           {:else}
-            <p class="text-sm text-slate-400">This action cannot be undone.</p>
+            <p class="text-sm text-subtle">This action cannot be undone.</p>
           {/if}
         </div>
 

@@ -19,16 +19,16 @@
   }
 </script>
 
-<div class="animate-fade-up mx-auto max-w-lg space-y-6">
+<div class="animate-fade-up max-w-2xl space-y-5">
   <!-- Back link -->
-  <a href="/budget" class="flex items-center gap-2 text-sm text-slate-400 transition-colors hover:text-slate-200">
+  <a href="/budget" class="inline-flex items-center gap-1.5 text-sm font-semibold text-data hover:text-ink">
     <ArrowLeft class="h-4 w-4" />
-    Back to budgets
+    Budget
   </a>
 
   <div>
-    <h1 class="text-xl font-semibold text-slate-100">Edit budget</h1>
-    <p class="mt-1 text-sm text-slate-400">Update the name and category limits for this budget.</p>
+    <h1 class="font-display text-[28px] leading-tight font-semibold tracking-[-0.02em]">Edit {plan.name}</h1>
+    <p class="mt-1 text-sm text-subtle">Change its lines, income, buffer funds and goals.</p>
   </div>
 
   <BudgetPlanForm categories={allCategories} editPlan={plan} onupdated={handleUpdated} oncancel={handleCancel} />

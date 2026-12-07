@@ -238,10 +238,10 @@ export async function fetchBankState() {
   }
 }
 
-export async function createPlaidLinkToken(countryCode?: string): Promise<string> {
+export async function createPlaidLinkToken(countryCode?: string, itemId?: string): Promise<string> {
   bankError.set(null);
   const resolvedCountryCode = countryCode?.trim().toUpperCase() || inferUserCountryCode();
-  const data = await httpPostPlaidLinkToken(resolvedCountryCode);
+  const data = await httpPostPlaidLinkToken(resolvedCountryCode, itemId);
   return data.linkToken;
 }
 

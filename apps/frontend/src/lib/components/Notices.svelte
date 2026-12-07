@@ -15,7 +15,7 @@
       class="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg {notice.kind ===
       'error'
         ? 'border-destructive/60'
-        : 'border-emerald-500/50'}"
+        : 'border-line'}"
     >
       <p class="flex-1">{notice.message}</p>
       <button

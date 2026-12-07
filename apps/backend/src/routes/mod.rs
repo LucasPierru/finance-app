@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod budgets;
+pub mod net_worth;
 pub mod plaid;
 pub mod settings;
 pub mod transactions;

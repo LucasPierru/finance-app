@@ -3,7 +3,6 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "#lib/components/ui/card/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "#lib/utils/finance-view.ts";
   import { httpDeleteBudgetPlan, httpPutBudgetPlan, httpPutBudgetPlanFavorite } from "#lib/requests/budget.ts";
@@ -11,12 +10,9 @@
   import BudgetPlanForm from "#lib/components/BudgetPlanForm.svelte";
   import DeleteModal from "#lib/components/DeleteModal.svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
-  import BudgetBarChart from "#lib/components/BudgetBarChart.svelte";
-  import BudgetDonutChart from "#lib/components/BudgetDonutChart.svelte";
-  import MonthNavigation from "#lib/components/home/MonthNavigation.svelte";
+  import MonthHeader from "#lib/components/shell/MonthHeader.svelte";
   import type { BudgetPlan, BudgetPlanItem } from "@finance-app/shared-types";
   import {
-    periodLabel,
     itemProgress,
     buildCurrentMonthCosts,
     buildPlanHealth,
@@ -26,9 +22,10 @@
     planToBody,
     type CostItem,
   } from "#lib/utils/budget.ts";
-  import { formatCurrency } from "#lib/utils/format.ts";
+  import { formatMoney } from "#lib/utils/money.ts";
+  import { lineName, monthClock } from "#lib/utils/overview.ts";
   import { getMonthKey } from "#lib/utils/date.ts";
-  import { Star, Pencil, Trash2, X } from "lucide-svelte";
+  import { Star, X } from "lucide-svelte";
   import { errorMessage, notify } from "#lib/stores/notifications.ts";
 
   const financeState = $derived(page.data.initialFinanceState ?? emptyFinanceState);
@@ -61,21 +58,74 @@
   // Month navigation
   const isCurrentMonth = $derived(selectedMonth === getMonthKey(new Date()));
 
-  // What fraction of the month has elapsed (0–100), only meaningful for current month
-  const monthProgressPct = $derived.by(() => {
-    if (!isCurrentMonth) return null;
-    const today = new Date();
-    const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-    return Math.round((today.getDate() / daysInMonth) * 100);
+  const planHealth = $derived(selectedPlan ? buildPlanHealth(selectedPlan, currentMonthCosts) : null);
+  const clock = $derived(monthClock(selectedMonth));
+  const monthName = $derived(new Date(`${selectedMonth}-15`).toLocaleDateString("en-CA", { month: "long" }));
+
+  type Line = { id: string; name: string; spent: number; budget: number; share: number; over: boolean; status: string; ahead: boolean };
+
+  /** A line's status in words: how its spending compares with how much of the month has gone. */
+  function lineStatus(spent: number, budget: number): { status: string; ahead: boolean } {
+    if (spent > budget) return { status: `Over by ${formatMoney(spent - budget)}`, ahead: true };
+    if (budget <= 0) return { status: "", ahead: false };
+    const share = spent / budget;
+    if (!clock.isCurrent) return { status: share >= 0.98 ? "Used" : `${formatMoney(budget - spent)} unused`, ahead: false };
+    if (share >= 0.98) return { status: "Used", ahead: false };
+    if (spent === 0) return { status: "Nothing yet", ahead: false };
+    if (share > clock.progress + 0.1) return { status: "A bit ahead", ahead: true };
+    if (share < clock.progress - 0.15) return { status: "Under pace", ahead: false };
+    return { status: "On pace", ahead: false };
+  }
+
+  const lines = $derived.by<Line[]>(() => {
+    if (!selectedPlan) return [];
+    return selectedPlan.items
+      .filter((item) => isSpendingItem(item) && (item.flow ?? "expense") === "expense")
+      .map((item) => {
+        const { spent, monthly, over } = itemProgress(item, currentMonthCosts);
+        return {
+          id: item.id,
+          name: lineName(item),
+          spent,
+          budget: monthly,
+          share: monthly > 0 ? Math.min(spent / monthly, 1) : spent > 0 ? 1 : 0,
+          over,
+          ...lineStatus(spent, monthly),
+        };
+      });
+  });
+  const incomeItems = $derived(selectedPlan ? selectedPlan.items.filter((i) => isSpendingItem(i) && i.flow === "income") : []);
+  const fundItems = $derived(selectedPlan ? selectedPlan.items.filter(isFundItem) : []);
+  const linesSpent = $derived(lines.reduce((sum, l) => sum + l.spent, 0));
+  const everythingElse = $derived(Math.max((currentMonthSummary?.totalExpenses ?? 0) - linesSpent, 0));
+
+  const headline = $derived.by(() => {
+    if (!planHealth || lines.length === 0) return null;
+    const over = lines.filter((l) => l.over);
+    const onTrack = lines.length - over.length;
+    const left = planHealth.totalBudget - planHealth.totalSpent;
+    const tense = clock.isCurrent ? "" : "ended ";
+    let title: string;
+    if (over.length === 0) title = `All ${lines.length} lines ${clock.isCurrent ? "on track" : "within budget"}`;
+    else if (over.length === 1)
+      title = `${onTrack > 0 ? `${onTrack} line${onTrack === 1 ? "" : "s"} on track, ` : ""}${over[0].name} ${formatMoney(over[0].spent - over[0].budget)} over`;
+    else title = `${over.length} lines over budget`;
+    const ahead = lines.filter((l) => l.ahead && !l.over).map((l) => l.name);
+    const sub =
+      (left >= 0
+        ? `${formatMoney(left)} ${tense}left of ${formatMoney(planHealth.totalBudget)} planned.`
+        : `${formatMoney(-left)} over the ${formatMoney(planHealth.totalBudget)} planned.`) +
+      (ahead.length > 0 ? ` ${ahead.slice(0, 2).join(" and ")} ${ahead.length === 1 ? "is" : "are"} ahead of the month.` : "");
+    return { title, sub };
   });
 
+  const toInvest = $derived(planHealth ? planHealth.budgetIncome - planHealth.totalBudget - planHealth.setAside : 0);
   function handleMonthChange(month: string) {
     const params = new URLSearchParams(page.url.search);
     params.set("month", month);
     goto(`?${params}`, { reset: false });
   }
 
-  const planHealth = $derived(selectedPlan ? buildPlanHealth(selectedPlan, currentMonthCosts) : null);
 
   // Edit modal state (desktop only)
   let showModal = $state(false);
@@ -180,292 +230,185 @@
   }
 </script>
 
-<div class="animate-fade-up space-y-4 lg:space-y-6">
-  <!-- Month navigation -->
-  <MonthNavigation value={selectedMonth} onchange={handleMonthChange} />
+<div class="animate-fade-up space-y-5">
+  <MonthHeader
+    title="Budget"
+    value={selectedMonth}
+    onchange={handleMonthChange}
+    subtitle={clock.isCurrent ? `day ${clock.elapsed} of ${clock.days}` : undefined}
+  >
+    {#snippet actions()}
+      {#if selectedPlan}
+        <Button variant="outline" size="lg" href="/budget/{selectedPlan.id}/edit" class="md:hidden">Edit plan</Button>
+        <Button variant="outline" size="lg" onclick={() => openEditModal(selectedPlan)} class="hidden md:inline-flex">Edit plan</Button>
+      {/if}
+      <Button size="lg" href="/budget/new" class="md:hidden">New plan</Button>
+      <Button size="lg" onclick={openModal} class="hidden md:inline-flex">New plan</Button>
+    {/snippet}
+  </MonthHeader>
 
-  <!-- Budget comparison charts -->
-  {#if budgetPlans.length > 0}
-    {#if budgetPlans.length > 1}
-      <div class="flex flex-wrap gap-2">
-        {#each budgetPlans as plan (plan.id)}
+  {#if budgetPlans.length === 0}
+    <section class="rounded-[10px] border border-line bg-panel px-6 py-12 text-center">
+      <h2 class="font-display text-xl font-semibold">No budget yet</h2>
+      <p class="mx-auto mt-2 max-w-md text-subtle">
+        A plan sets a monthly amount for each kind of spending, what you put aside for buffers and goals, and what's left to invest.
+      </p>
+      <Button size="lg" href="/budget/new" class="mt-5 md:hidden">Make a plan</Button>
+      <Button size="lg" onclick={openModal} class="mt-5 hidden md:inline-flex">Make a plan</Button>
+    </section>
+  {:else if selectedPlan}
+    <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Plans">
+      {#each budgetPlans as plan (plan.id)}
+        {@const active = plan.id === selectedPlan.id}
+        <div class="inline-flex items-center rounded-full border {active ? 'border-ink bg-ink text-canvas' : 'border-line bg-panel'}">
           <button
+            type="button"
+            class="h-10 rounded-l-full pr-1 pl-4 text-sm font-semibold {budgetPlans.length === 1 ? 'pr-2' : ''}"
+            aria-pressed={active}
             onclick={() => (selectedPlanId = plan.id)}
-            class="rounded-full px-3.5 py-1 text-sm font-medium transition-colors {selectedPlanId === plan.id
-              ? 'bg-[#1c2030] text-slate-100'
-              : 'text-slate-500 hover:bg-[#1c2030] hover:text-slate-300'}"
           >
             {plan.name}
           </button>
-        {/each}
-      </div>
-    {/if}
-
-    <!-- Plan health summary -->
-    {#if planHealth}
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[#252a3a] bg-[#13161e] px-4 py-2.5 text-sm shadow-sm">
-        <span class="text-slate-400">
-          <span class="{planHealth.totalSpent > planHealth.totalBudget ? 'text-rose-400' : 'text-slate-200'} font-medium">
-            {formatCurrency(planHealth.totalSpent)}
-          </span>
-          <span class="text-slate-600"> / </span>
-          {formatCurrency(planHealth.totalBudget)} budgeted
-        </span>
-        {#if planHealth.setAside > 0}
-          <span class="text-slate-500">·</span>
-          <span class="text-sky-300">{formatCurrency(planHealth.setAside)} set aside</span>
-        {/if}
-        {#if planHealth.budgetIncome > 0}
-          {@const net = planHealth.budgetIncome - planHealth.totalBudget - planHealth.setAside}
-          <span class="text-slate-500">·</span>
-          <span class="{net >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
-            {net >= 0 ? "+" : ""}{formatCurrency(net)}/mo net
-          </span>
-        {/if}
-        {#if planHealth.totalBudget === 0}
-          <!-- Only funds and goals: no spending limits to be over. -->
-        {:else if planHealth.overCount > 0}
-          <span class="text-rose-400">{planHealth.overCount} categor{planHealth.overCount === 1 ? "y" : "ies"} over</span>
-        {:else}
-          <span class="text-emerald-400">All categories on track</span>
-        {/if}
-        {#if isCurrentMonth && monthProgressPct !== null}
-          <span class="ml-auto text-slate-500 text-xs">{monthProgressPct}% through the month</span>
-        {/if}
-      </div>
-    {/if}
-
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <div class="lg:col-span-2">
-        <BudgetBarChart {selectedPlan} costs={currentMonthCosts} />
-      </div>
-      <BudgetDonutChart {selectedPlan} costs={currentMonthCosts} />
-    </div>
-  {/if}
-
-  <!-- Budget plans section -->
-  <Card>
-    <CardHeader>
-      <div class="flex items-center justify-between">
-        <div>
-          <CardTitle>Budget plans</CardTitle>
-          <CardDescription class="mt-1">Named budgets with category spending limits.</CardDescription>
-        </div>
-        <!-- Desktop: open modal -->
-        <Button onclick={openModal} class="hidden gap-1.5 md:inline-flex">+ New budget</Button>
-      </div>
-    </CardHeader>
-    <CardContent>
-      {#if budgetPlans.length === 0}
-        <p class="py-8 text-center text-sm text-slate-500">
-          No budget plans yet.
-          <a href="/budget/new" class="text-slate-300 underline underline-offset-2 hover:text-white md:hidden">
-            Create your first budget →
-          </a>
           <button
-            onclick={openModal}
-            class="hidden text-slate-300 underline underline-offset-2 hover:text-white md:inline"
+            type="button"
+            onclick={() => handleFavoritePlan(plan.id)}
+            class="grid h-10 w-10 place-items-center rounded-r-full {active ? '' : 'text-subtle hover:text-ink'}"
+            aria-label={plan.isFavorite ? `${plan.name} is the plan the Overview and projection use` : `Use ${plan.name} on the Overview and projection`}
+            title={plan.isFavorite ? "Used on the Overview and projection" : "Use on the Overview and projection"}
           >
-            Create your first budget →
+            <Star class="h-4 w-4" fill={plan.isFavorite ? "currentColor" : "none"} />
           </button>
-        </p>
-      {:else}
-        <div class="space-y-4">
-          {#each budgetPlans as plan (plan.id)}
-            <div class="rounded-xl border border-[#252a3a] bg-[#13161e] p-4 space-y-3">
-              <!-- Plan header -->
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <h3 class="font-semibold text-slate-200">{plan.name}</h3>
-                  {#if plan.isFavorite}
-                    <span class="text-xs text-amber-400 font-medium">default</span>
+        </div>
+      {/each}
+    </div>
+
+    <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <section class="rounded-[10px] border border-line bg-panel px-6 py-5" aria-labelledby="lines-title">
+        {#if headline}
+          <h2 id="lines-title" class="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em]">{headline.title}</h2>
+          <p class="mt-1 text-subtle">{headline.sub}</p>
+        {:else}
+          <h2 id="lines-title" class="font-display text-[22px] font-semibold">Spending lines</h2>
+          <p class="mt-1 text-subtle">This plan has no spending lines yet. Edit it to add some.</p>
+        {/if}
+
+        {#if lines.length > 0}
+          <div class="mt-5 hidden grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)_110px_120px] gap-4 border-b border-rule pb-2 text-[13px] font-medium text-subtle md:grid" aria-hidden="true">
+            <span>Line</span>
+            <span>Spent of plan{clock.isCurrent ? ` · tick is ${monthName.slice(0, 3)} ${clock.elapsed}` : ""}</span>
+            <span class="text-right">Spent</span>
+            <span class="text-right">Status</span>
+          </div>
+          <ul class="mt-2 md:mt-0">
+            {#each lines as line (line.id)}
+              <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-t border-rule py-3 first:border-t-0 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)_110px_120px]">
+                <span class="truncate font-medium">{line.name}</span>
+                <span class="tabular text-right text-sm text-subtle md:hidden">{formatMoney(line.spent, { bare: true })} of {formatMoney(line.budget, { bare: true })}</span>
+                <div
+                  class="relative col-span-2 h-2.5 rounded bg-track md:col-span-1"
+                  role="meter"
+                  aria-label={line.name}
+                  aria-valuemin={0}
+                  aria-valuemax={line.budget}
+                  aria-valuenow={line.spent}
+                  aria-valuetext="{formatMoney(line.spent)} of {formatMoney(line.budget)}"
+                >
+                  <div class="h-full rounded {line.over ? 'bg-signal' : 'bg-data'}" style="width: {line.share * 100}%"></div>
+                  {#if clock.isCurrent}
+                    <div class="absolute -top-1 h-[18px] w-0.5 bg-ink" style="left: {clock.progress * 100}%" aria-hidden="true"></div>
                   {/if}
                 </div>
-                <div class="flex items-center gap-1.5">
-                  <!-- Star / favorite -->
-                  <button
-                    onclick={() => handleFavoritePlan(plan.id)}
-                    class="flex items-center justify-center rounded-md p-1.5 transition-colors {plan.isFavorite ? 'text-amber-400 hover:text-amber-300' : 'text-slate-600 hover:text-amber-400 hover:bg-slate-800'}"
-                    aria-label={plan.isFavorite ? "Remove as default" : "Set as default for projection"}
-                    title={plan.isFavorite ? "Default for projection" : "Set as default for projection"}
-                  >
-                    <Star class="h-4 w-4" fill={plan.isFavorite ? "currentColor" : "none"} />
-                  </button>
+                <span class="tabular hidden text-right text-sm md:block">{formatMoney(line.spent, { bare: true })} <span class="text-subtle">of {formatMoney(line.budget, { bare: true })}</span></span>
+                <span class="col-span-2 text-sm md:col-span-1 md:text-right {line.over ? 'font-semibold text-signal-text' : 'text-subtle'}">{line.status}</span>
+              </li>
+            {/each}
+            {#if everythingElse > 0.5}
+              <li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-t border-rule py-3 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)_110px_120px]">
+                <span class="font-medium">Everything else</span>
+                <span class="hidden text-sm text-subtle md:block">Spending outside these lines</span>
+                <span class="tabular text-right text-sm">{formatMoney(everythingElse, { bare: true })}</span>
+                <span class="hidden md:block"></span>
+              </li>
+            {/if}
+          </ul>
+        {/if}
+      </section>
 
-                  <!-- Edit — mobile navigates, desktop opens modal -->
-                  <Button
-                    href="/budget/{plan.id}/edit"
-                    variant="outline"
-                    size="sm"
-                    class="md:hidden gap-1.5"
-                  >
-                    <Pencil class="h-3.5 w-3.5" />
-                    Edit
-                  </Button>
-                  <Button
-                    onclick={() => openEditModal(plan)}
-                    variant="outline"
-                    size="sm"
-                    class="hidden md:inline-flex gap-1.5"
-                  >
-                    <Pencil class="h-3.5 w-3.5" />
-                    Edit
-                  </Button>
+      <aside class="space-y-5">
+        <section class="rounded-[10px] bg-nav px-6 py-5 text-nav-text" aria-labelledby="pay-title">
+          <h2 id="pay-title" class="font-medium">Where each month's pay goes</h2>
+          {#if planHealth && planHealth.budgetIncome > 0}
+            <p class="tabular mt-1 font-display text-[40px] leading-tight font-semibold tracking-[-0.02em]">{formatMoney(toInvest)}</p>
+            <p class="text-sm text-nav-muted">
+              {toInvest >= 0 ? "left to invest each month" : "more planned than earned each month"}{toInvest > 0 ? `, ${Math.round((toInvest / planHealth.budgetIncome) * 100)}% of income` : ""}
+            </p>
+            <dl class="mt-4 space-y-2 border-t border-nav-rule pt-3 text-sm">
+              <div class="flex justify-between"><dt class="text-nav-muted">Income in this plan</dt><dd class="tabular">{formatMoney(planHealth.budgetIncome, { bare: true })}</dd></div>
+              <div class="flex justify-between"><dt class="text-nav-muted">Spending lines</dt><dd class="tabular">{formatMoney(-planHealth.totalBudget, { bare: true })}</dd></div>
+              <div class="flex justify-between"><dt class="text-nav-muted">Buffers and goals</dt><dd class="tabular">{formatMoney(-planHealth.setAside, { bare: true })}</dd></div>
+              <div class="flex justify-between border-t border-nav-rule pt-2 font-semibold"><dt>To invest</dt><dd class="tabular">{formatMoney(toInvest, { bare: true })}</dd></div>
+            </dl>
+            {#if incomeItems.length > 0}
+              <p class="mt-3 text-[13px] text-nav-muted">
+                From {incomeItems.map((i) => lineName(i)).join(", ")}. The projection uses what's left to invest.
+              </p>
+            {/if}
+          {:else}
+            <p class="mt-2 text-sm text-nav-muted">Add your income to this plan to see what's left to invest each month.</p>
+          {/if}
+        </section>
 
-                  <!-- Delete -->
-                  <Button
-                    onclick={() => openDeleteModal(plan)}
-                    variant="destructive"
-                    size="sm"
-                    class="gap-1.5"
-                  >
-                    <Trash2 class="h-3.5 w-3.5" />
-                    Delete
-                  </Button>
-                </div>
-              </div>
-
-              <!-- Items -->
-              {#if plan.items.length === 0}
-                <p class="text-sm text-slate-600">No category limits set.</p>
-              {:else}
-                {@const planIncomeItems = plan.items.filter((i) => isSpendingItem(i) && i.flow === "income")}
-                {@const planExpenseItems = plan.items.filter((i) => isSpendingItem(i) && (i.flow ?? "expense") === "expense")}
-                {@const planFundItems = plan.items.filter(isFundItem)}
-
-                <!-- Income items -->
-                {#if planIncomeItems.length > 0}
-                  <div class="space-y-2">
-                    <p class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-500">
-                      <span class="h-1 w-1 rounded-full bg-emerald-400"></span>Income
-                    </p>
-                    {#each planIncomeItems as item (item.id)}
-                      <div class="flex items-center justify-between text-sm">
-                        <span class="text-slate-300">
-                          {item.subCategoryName ?? item.categoryName ?? "General"}
-                        </span>
-                        <span class="text-emerald-400 font-medium">
-                          +{formatCurrency(item.amount)}
-                          <span class="ml-1 text-xs text-slate-500">{periodLabel(item.period)}</span>
-                        </span>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <!-- Expense items with progress bars -->
-                {#if planExpenseItems.length > 0}
-                  <div class="space-y-3 {planIncomeItems.length > 0 ? 'pt-1' : ''}">
-                    {#if planIncomeItems.length > 0}
-                      <p class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-rose-400">
-                        <span class="h-1 w-1 rounded-full bg-rose-400"></span>Expenses
-                      </p>
-                    {/if}
-                    {#each planExpenseItems as item (item.id)}
-                      {@const { spent, monthly, pct, over, remaining } = itemProgress(item, currentMonthCosts)}
-                      <div class="space-y-1.5">
-                        <div class="flex items-center justify-between text-sm">
-                          <span class="text-slate-300">
-                            {item.subCategoryName ?? item.categoryName ?? "General"}
-                          </span>
-                          <div class="flex items-baseline gap-2 shrink-0">
-                            <span class="text-slate-400">
-                              {formatCurrency(spent)}
-                              <span class="text-slate-600">/</span>
-                              {formatCurrency(item.amount)}
-                              <span class="ml-1 text-xs text-slate-500">{periodLabel(item.period)}</span>
-                            </span>
-                            {#if over}
-                              <span class="text-xs text-rose-400">{formatCurrency(Math.abs(remaining))} over</span>
-                            {:else if pct >= 75}
-                              <span class="text-xs text-amber-400">{formatCurrency(remaining)} left</span>
-                            {:else}
-                              <span class="text-xs text-slate-600">{formatCurrency(remaining)} left</span>
-                            {/if}
-                          </div>
-                        </div>
-                        <div class="relative h-1.5 w-full rounded-full bg-[#1c2030]">
-                          <div
-                            class="h-1.5 rounded-full transition-all {over
-                              ? 'bg-rose-500'
-                              : pct >= 80
-                                ? 'bg-amber-400'
-                                : 'bg-emerald-500'}"
-                            style="width: {pct}%"
-                          ></div>
-                          {#if isCurrentMonth && monthProgressPct !== null && monthProgressPct > 0 && monthProgressPct < 100}
-                            <div
-                              class="absolute top-0 bottom-0 w-px rounded-full bg-slate-400/50"
-                              style="left: calc({monthProgressPct}% - 0.5px)"
-                              title="{monthProgressPct}% of the month elapsed"
-                            ></div>
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <!-- Buffer funds and savings goals -->
-                {#if planFundItems.length > 0}
-                  <div class="space-y-3 {planIncomeItems.length + planExpenseItems.length > 0 ? 'pt-1' : ''}">
-                    <p class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-sky-400">
-                      <span class="h-1 w-1 rounded-full bg-sky-400"></span>Funds & goals
-                    </p>
-                    {#each planFundItems as item (item.id)}
-                      {@const target = item.targetAmount ?? 0}
-                      {@const pct = target > 0 ? Math.min((item.savedAmount / target) * 100, 100) : 0}
-                      {@const full = target > 0 && item.savedAmount >= target}
-                      <div class="space-y-1.5">
-                        <div class="flex items-center justify-between gap-2 text-sm">
-                          <span class="min-w-0 truncate text-slate-300">
-                            {item.name}
-                            <span class="ml-1 text-xs text-slate-500">
-                              {item.kind === "goal" ? `goal · by ${item.targetDate ? formatTargetMonth(item.targetDate) : "?"}` : "buffer"}
-                            </span>
-                          </span>
-                          <div class="flex items-baseline gap-2 shrink-0">
-                            <span class="text-slate-400">
-                              {formatCurrency(item.savedAmount)}
-                              <span class="text-slate-600">/</span>
-                              {formatCurrency(target)}
-                            </span>
-                            {#if full}
-                              <span class="text-xs text-emerald-400">{item.kind === "goal" ? "saved" : "full"}</span>
-                            {:else}
-                              <span class="text-xs text-sky-300">+{formatCurrency(item.setAside)} / mo</span>
-                            {/if}
-                            <button
-                              onclick={() => openSavedDialog(plan, item)}
-                              class="text-xs text-slate-500 underline underline-offset-2 hover:text-slate-200"
-                            >
-                              Update
-                            </button>
-                          </div>
-                        </div>
-                        <div class="h-1.5 w-full rounded-full bg-[#1c2030]">
-                          <div
-                            class="h-1.5 rounded-full transition-all {full ? 'bg-emerald-500' : item.kind === 'goal' ? 'bg-violet-400' : 'bg-sky-400'}"
-                            style="width: {pct}%"
-                          ></div>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-              {/if}
-            </div>
-          {/each}
+        <div class="flex justify-end">
+          <button type="button" onclick={() => openDeleteModal(selectedPlan)} class="text-sm font-semibold text-signal-text hover:underline">
+            Delete {selectedPlan.name}
+          </button>
         </div>
+      </aside>
+    </div>
+
+    <section class="rounded-[10px] border border-line bg-panel px-6 py-5" aria-labelledby="funds-title">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="funds-title" class="font-display text-lg font-semibold">
+          Put aside{planHealth && planHealth.setAside > 0 ? ` · ${formatMoney(planHealth.setAside)} a month` : ""}
+        </h2>
+        <button type="button" onclick={() => openEditModal(selectedPlan)} class="hidden text-sm font-semibold text-data hover:text-ink md:inline">Add a buffer fund or goal</button>
+        <a href="/budget/{selectedPlan.id}/edit" class="text-sm font-semibold text-data hover:text-ink md:hidden">Add a buffer fund or goal</a>
+      </div>
+      {#if fundItems.length === 0}
+        <p class="mt-2 text-sm text-subtle">
+          A buffer fund fills up for costs that come back (repairs, dental). A goal saves toward something by a date.
+        </p>
+      {:else}
+        <ul class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {#each fundItems as item (item.id)}
+            {@const target = item.targetAmount ?? 0}
+            {@const share = target > 0 ? Math.min(item.savedAmount / target, 1) : 0}
+            {@const full = target > 0 && item.savedAmount >= target}
+            <li class="flex flex-col rounded-md border border-line bg-panel-2 p-4">
+              <span class="text-[13px] font-medium text-subtle">{item.kind === "goal" ? "Savings goal" : "Buffer fund"}</span>
+              <span class="mt-0.5 font-semibold">{item.name}</span>
+              <span class="tabular mt-1 text-sm">{formatMoney(item.savedAmount, { bare: true })} of {formatMoney(target, { bare: true })}
+                <span class="text-subtle">· {item.kind === "goal" ? (item.targetDate ? `by ${formatTargetMonth(item.targetDate)}` : "no date") : full ? "full" : "ongoing"}</span>
+              </span>
+              <div class="mt-2 h-2 rounded bg-track" aria-hidden="true">
+                <div class="h-full rounded {full ? 'bg-ink' : 'bg-data'}" style="width: {share * 100}%"></div>
+              </div>
+              <div class="mt-3 flex items-center justify-between gap-2 text-sm">
+                <span class="text-subtle">{full ? (item.kind === "goal" ? "Saved" : "Paused, fund is full") : `+${formatMoney(item.setAside)} / month`}</span>
+                <button type="button" onclick={() => openSavedDialog(selectedPlan, item)} class="font-semibold text-data hover:text-ink">Update saved</button>
+              </div>
+            </li>
+          {/each}
+        </ul>
       {/if}
-    </CardContent>
-  </Card>
+    </section>
+  {/if}
 </div>
 
 <!-- Delete confirmation modal -->
 <DeleteModal
   bind:open={deleteModalOpen}
-  title="Delete budget plan"
+  title="Delete this plan"
   description={deletingPlan ? `"${deletingPlan.name}" will be permanently removed.` : undefined}
   onconfirm={confirmDeletePlan}
   loading={deleteLoading}
@@ -474,9 +417,9 @@
 <!-- Desktop edit modal (portaled via bits-ui Dialog so transforms don't clip it) -->
 <Dialog.Root bind:open={showModal} onOpenChange={(v) => { if (!v) editingPlan = null; }}>
   <Dialog.Content class="max-w-2xl flex flex-col max-h-[85vh] p-0" showCloseButton={false}>
-    <Dialog.Header class="flex-row items-center justify-between border-b border-[#252a3a] px-6 py-4 shrink-0">
-      <Dialog.Title>{editingPlan ? "Edit budget" : "New budget"}</Dialog.Title>
-      <Dialog.Close class="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100">
+    <Dialog.Header class="flex-row items-center justify-between border-b border-rule px-6 py-4 shrink-0">
+      <Dialog.Title>{editingPlan ? `Edit ${editingPlan.name}` : "New plan"}</Dialog.Title>
+      <Dialog.Close class="rounded-md p-1 text-subtle transition-colors hover:bg-panel-2 hover:text-ink">
         <X class="h-4 w-4" />
         <span class="sr-only">Close</span>
       </Dialog.Close>
@@ -501,10 +444,10 @@
         />
       {/if}
     </div>
-    <Dialog.Footer class="border-t border-[#252a3a] px-6 py-4 shrink-0">
+    <Dialog.Footer class="border-t border-rule px-6 py-4 shrink-0">
       <Button variant="outline" onclick={closeModal}>Cancel</Button>
       <Button onclick={() => modalSubmitFn?.()} disabled={modalSubmitting}>
-        {modalSubmitting ? (editingPlan ? "Saving…" : "Creating…") : (editingPlan ? "Save changes" : "Create budget")}
+        {modalSubmitting ? (editingPlan ? "Saving…" : "Creating…") : (editingPlan ? "Save changes" : "Create plan")}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
@@ -531,15 +474,15 @@
         saveSavedAmount();
       }}
     >
-      <label class="block space-y-1.5 text-sm text-slate-300">
+      <label class="block space-y-1.5 text-sm font-medium">
         Saved so far
         <Input bind:value={savedValue} type="number" min="0" step="0.01" />
       </label>
       {#if savedItem?.targetAmount}
-        <p class="text-xs text-slate-500">Target: {formatCurrency(savedItem.targetAmount)}</p>
+        <p class="text-[13px] text-subtle">Target: {formatMoney(savedItem.targetAmount)}</p>
       {/if}
       {#if savedError}
-        <p class="text-sm text-rose-400">{savedError}</p>
+        <p class="text-sm font-semibold text-signal-text">{savedError}</p>
       {/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (savedDialogOpen = false)}>Cancel</Button>

@@ -183,14 +183,3 @@ export function buildPlanHealth(plan: BudgetPlan, costs: CostItem[]): PlanHealth
   return { totalBudget, totalSpent, overCount, budgetIncome, setAside };
 }
 
-const SPENT_OK = "hsl(142 71% 45% / 0.85)";
-const SPENT_OVER = "hsl(0 72% 51% / 0.85)";
-const SPENT_WARN = "hsl(43 96% 56% / 0.85)";
-
-export function spentColor(spent: number, budget: number): string {
-  if (budget <= 0) return SPENT_OK;
-  const pct = spent / budget;
-  if (pct > 1) return SPENT_OVER;
-  if (pct >= 0.85) return SPENT_WARN;
-  return SPENT_OK;
-}

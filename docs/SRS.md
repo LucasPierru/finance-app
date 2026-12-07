@@ -613,7 +613,7 @@ flowchart LR
 
 | ID | Constraint |
 |---|---|
-| FIN-DC-01 | **Frontend:** SvelteKit 3 and Svelte 5, Vite 8, Tailwind CSS 4, shadcn-svelte (bits-ui) and chart.js. Pages load their data on the server, in `+page.server.ts`. |
+| FIN-DC-01 | **Frontend:** SvelteKit 3 and Svelte 5, Vite 8, Tailwind CSS 4, shadcn-svelte (bits-ui); charts are hand-drawn SVG. Pages load their data on the server, in `+page.server.ts`. |
 | FIN-DC-02 | **Backend:** Rust with axum, sqlx (queries checked at run time) and tokio, organized as one deployable service with internal modules, not microservices. Background jobs run as tasks inside the backend; there is no message broker. This suits a single developer and can be split later if needed. |
 | FIN-DC-03 | **Data:** PostgreSQL 16 is the only data store. Money is stored as `NUMERIC(14,2)`, never as floating point, and dates as `DATE`. No Redis or NoSQL store. |
 | FIN-DC-04 | **API:** REST and JSON, versioned under `/v1`. Errors are always `{ "message": ... }`. The contract lives in `models.rs`. |

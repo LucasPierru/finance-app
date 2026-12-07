@@ -12,7 +12,7 @@ use finance_backend::crypto::encrypt_plaid_token;
 use finance_backend::models::{BankAccount, BankTransaction, FinanceEntryType, TransactionFilters};
 use finance_backend::repositories::plaid::{self as repo, ItemSnapshot};
 use finance_backend::repositories::transactions::{self, TransactionOverride};
-use finance_backend::repositories::{categories, users};
+use finance_backend::repositories::{categories, net_worth, users};
 use sqlx::PgPool;
 
 async fn test_db() -> Option<PgPool> {
@@ -238,6 +238,16 @@ async fn connects_syncs_and_disconnects_a_bank() {
         Some("cursor-2")
     );
 
+    // ── Each sync records today's balance; a closed account's history goes with it ──
+    let today = chrono::Local::now().date_naive();
+    let history = net_worth::history(&db, &user.id, today - chrono::Days::new(7))
+        .await
+        .unwrap();
+    let last = history.last().unwrap();
+    assert_eq!(last.assets, 1234.56, "only the open account counts");
+    assert_eq!(last.total, 1234.56);
+    assert_eq!(net_worth::accounts(&db, &user.id).await.unwrap().len(), 1);
+
     // ── Disconnect removes the bank and its synced transactions ──
     repo::disconnect(&db, &user.id, Some(&item_id))
         .await
@@ -253,6 +263,13 @@ async fn connects_syncs_and_disconnects_a_bank() {
     .await
     .unwrap();
     assert_eq!(left, 0);
+    let balances: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM account_balances WHERE user_id = $1")
+            .bind(&user.id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(balances, 0, "the bank's balance history is deleted with it");
 
     sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(&user.id)
@@ -551,4 +568,62 @@ async fn card_and_loan_payments_are_not_counted_twice() {
         .execute(&db)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn a_bank_that_needs_a_new_sign_in_is_flagged_until_it_syncs_again() {
+    let Some(db) = test_db().await else {
+        eprintln!("TEST_DATABASE_URL not set: skipping database test");
+        return;
+    };
+
+    let run = uuid::Uuid::new_v4().simple().to_string();
+    let user = users::find_or_create_by_email(&db, &format!("relogin-{run}@example.com"))
+        .await
+        .unwrap();
+    let other = users::find_or_create_by_email(&db, &format!("relogin-other-{run}@example.com"))
+        .await
+        .unwrap();
+    let item_id = format!("item-{run}");
+    let accounts = vec![account(&format!("acc-{run}"))];
+    let snapshot = ItemSnapshot {
+        item_id: &item_id,
+        encrypted_access_token: encrypt_plaid_token("access-sandbox-xyz", "secret").unwrap(),
+        institution_name: Some("Test Bank"),
+        cursor: Some("cursor-1"),
+        accounts: &accounts,
+        transactions: &[],
+        removed_transaction_ids: &[],
+        prune_missing_transactions: true,
+    };
+    let login_required =
+        |state: finance_backend::models::BankConnectionState| state.connections[0].login_required;
+
+    repo::save_snapshot(&db, &user.id, &snapshot).await.unwrap();
+    assert!(!login_required(
+        repo::connection_state(&db, &user.id).await.unwrap()
+    ));
+
+    // Another user can't flag someone else's bank.
+    repo::set_login_required(&db, &other.id, &item_id)
+        .await
+        .unwrap();
+    assert!(!login_required(
+        repo::connection_state(&db, &user.id).await.unwrap()
+    ));
+
+    repo::set_login_required(&db, &user.id, &item_id)
+        .await
+        .unwrap();
+    assert!(login_required(
+        repo::connection_state(&db, &user.id).await.unwrap()
+    ));
+
+    // Once the user has signed in again, the next successful sync clears it.
+    repo::save_snapshot(&db, &user.id, &snapshot).await.unwrap();
+    assert!(!login_required(
+        repo::connection_state(&db, &user.id).await.unwrap()
+    ));
+
+    repo::disconnect(&db, &user.id, None).await.unwrap();
 }
