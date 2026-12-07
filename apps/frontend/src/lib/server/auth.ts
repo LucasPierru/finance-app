@@ -7,6 +7,11 @@ export interface AuthSession {
   authenticated: boolean;
   accessToken: string | null;
   user: AuthUser | null;
+  /**
+   * The session couldn't be checked (the backend answered 429 or 5xx, or didn't answer): not
+   * the same as signed out, so the cookies are kept and the page shows an error, not the login.
+   */
+  unavailable?: boolean;
 }
 
 export interface AuthSessionResolution {
@@ -77,20 +82,28 @@ function getSetCookieHeaders(response: Response): string[] {
   return setCookie ? [setCookie] : [];
 }
 
-async function fetchCurrentUser(cookieHeader: string): Promise<BackendAuthUser | null> {
+type CurrentUserResult = { user: BackendAuthUser } | { user: null; unavailable: boolean };
+
+/** `unavailable` when the answer says nothing about the session (429, 5xx, no answer). */
+async function fetchCurrentUser(cookieHeader: string): Promise<CurrentUserResult> {
   const meResponse = await httpGetAuthMe({
     method: "GET",
     headers: {
       cookie: cookieHeader,
     },
-  });
+  }).catch(() => null);
 
+  if (!meResponse) return { user: null, unavailable: true };
   if (!meResponse.ok) {
-    return null;
+    return { user: null, unavailable: meResponse.status === 429 || meResponse.status >= 500 };
   }
 
   const payload = (await meResponse.json().catch(() => ({}))) as { user?: BackendAuthUser };
-  return payload.user ?? null;
+  return payload.user ? { user: payload.user } : { user: null, unavailable: true };
+}
+
+function unavailable(): AuthSessionResolution {
+  return { auth: { ...unauthenticated(), unavailable: true }, setCookieHeaders: [] };
 }
 
 function toAuthUser(user: BackendAuthUser): AuthUser {
@@ -111,7 +124,10 @@ export async function resolveAuthSession(cookieHeader: string | null): Promise<A
     };
   }
 
-  const directUser = await fetchCurrentUser(cookieHeader);
+  const direct = await fetchCurrentUser(cookieHeader);
+  // Don't spend the refresh token when the backend is only busy or down.
+  if (!direct.user && direct.unavailable) return unavailable();
+  const directUser = direct.user;
   if (directUser) {
     const accessToken = parseCookieHeader(cookieHeader).get(ACCESS_TOKEN_COOKIE) ?? null;
     return {
@@ -129,15 +145,17 @@ export async function resolveAuthSession(cookieHeader: string | null): Promise<A
     headers: {
       cookie: cookieHeader,
     },
-  });
+  }).catch(() => null);
 
+  if (!refreshResponse) return unavailable();
   if (!refreshResponse.ok) {
     // Clear the cookies only when the backend says the refresh token is no good (400 missing,
     // 401 invalid, 404 user gone). After a 5xx or a 429 the token may still be valid: keep it.
     const rejected = [400, 401, 404].includes(refreshResponse.status);
+    if (!rejected) return unavailable();
     return {
       auth: unauthenticated(),
-      setCookieHeaders: rejected ? expiredCookieHeaders() : [],
+      setCookieHeaders: expiredCookieHeaders(),
     };
   }
 
@@ -151,11 +169,13 @@ export async function resolveAuthSession(cookieHeader: string | null): Promise<A
   }
 
   const refreshedCookieHeader = serializeCookies(existingCookies);
-  const refreshedUser = await fetchCurrentUser(refreshedCookieHeader);
+  const refreshed = await fetchCurrentUser(refreshedCookieHeader);
+  const refreshedUser = refreshed.user;
 
   if (!refreshedUser) {
+    // Keep the new cookies either way: the refresh token in them is the one that's valid now.
     return {
-      auth: unauthenticated(),
+      auth: { ...unauthenticated(), unavailable: refreshed.unavailable },
       setCookieHeaders,
     };
   }

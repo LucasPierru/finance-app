@@ -1,13 +1,16 @@
-//! Fixed-window rate limiting per client IP, kept in memory.
+//! Fixed-window rate limiting, kept in memory.
 //!
 //! The client IP is resolved once per request by [`resolve_client_ip`]: from the proxy's header
 //! when `CLIENT_IP_HEADER` is set (behind DigitalOcean's load balancer every connection comes from
 //! the proxy), otherwise from the connection.
 //!
-//! Note: requests the SvelteKit server makes during page rendering all come from the frontend
-//! server's IP, so they share one budget.
+//! The app-wide limit ([`rate_limit_per_client`]) counts signed-in requests per user, not per IP:
+//! the requests the SvelteKit server makes while rendering pages all come from the frontend
+//! server's IP, so per IP every user would share one budget, and running out of it signed people
+//! out (the session check got a 429).
 
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -20,14 +23,26 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
 
-#[derive(Clone)]
-pub struct RateLimiter {
-    limit: u32,
-    window: Duration,
-    clients: Arc<Mutex<HashMap<IpAddr, (Instant, u32)>>>,
+use crate::cookies::{bearer_token, read_cookie, ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE};
+use crate::jwt::{verify_token, TokenType};
+use crate::state::AppState;
+
+/// Who a request is counted against.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ClientKey {
+    /// A valid access token, or on a refresh, a valid refresh token.
+    User(String),
+    Ip(IpAddr),
 }
 
-impl RateLimiter {
+#[derive(Clone)]
+pub struct RateLimiter<K = IpAddr> {
+    limit: u32,
+    window: Duration,
+    clients: Arc<Mutex<HashMap<K, (Instant, u32)>>>,
+}
+
+impl<K: Eq + Hash> RateLimiter<K> {
     pub fn new(limit: u32, window: Duration) -> Self {
         Self {
             limit,
@@ -37,7 +52,7 @@ impl RateLimiter {
     }
 
     /// Counts one request. Returns how long to wait if the client is over the limit.
-    fn hit(&self, ip: IpAddr) -> Result<(), Duration> {
+    fn hit(&self, key: K) -> Result<(), Duration> {
         let now = Instant::now();
         // A poisoned lock only means another request panicked mid-update; the map is still usable.
         let mut clients = self
@@ -49,7 +64,7 @@ impl RateLimiter {
             clients.retain(|_, (started, _)| now.duration_since(*started) < self.window);
         }
 
-        let entry = clients.entry(ip).or_insert((now, 0));
+        let entry = clients.entry(key).or_insert((now, 0));
         if now.duration_since(entry.0) >= self.window {
             *entry = (now, 0);
         }
@@ -94,30 +109,75 @@ fn ip_from_header(headers: &HeaderMap, name: &HeaderName) -> Option<IpAddr> {
     value.rsplit(',').next()?.trim().parse().ok()
 }
 
-/// Middleware: `axum::middleware::from_fn_with_state(limiter, rate_limit)`.
+fn client_ip(request: &Request) -> IpAddr {
+    request
+        .extensions()
+        .get::<ClientIp>()
+        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |client| client.0)
+}
+
+fn too_many_requests(retry_after: Duration) -> Response {
+    let mut response = (
+        StatusCode::TOO_MANY_REQUESTS,
+        Json(json!({ "message": "Too many requests, please try again later." })),
+    )
+        .into_response();
+    if let Ok(value) = HeaderValue::from_str(&retry_after.as_secs().max(1).to_string()) {
+        response.headers_mut().insert(RETRY_AFTER, value);
+    }
+    response
+}
+
+/// Middleware: `axum::middleware::from_fn_with_state(limiter, rate_limit)`. Per client IP, for
+/// the endpoints that send or check a login code.
 pub async fn rate_limit(
     State(limiter): State<RateLimiter>,
     request: Request,
     next: Next,
 ) -> Response {
-    let ip = request
-        .extensions()
-        .get::<ClientIp>()
-        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |client| client.0);
-
-    match limiter.hit(ip) {
+    match limiter.hit(client_ip(&request)) {
         Ok(()) => next.run(request).await,
-        Err(retry_after) => {
-            let mut response = (
-                StatusCode::TOO_MANY_REQUESTS,
-                Json(json!({ "message": "Too many requests, please try again later." })),
-            )
-                .into_response();
-            if let Ok(value) = HeaderValue::from_str(&retry_after.as_secs().max(1).to_string()) {
-                response.headers_mut().insert(RETRY_AFTER, value);
-            }
-            response
-        }
+        Err(retry_after) => too_many_requests(retry_after),
+    }
+}
+
+/// The app-wide limits: per user for a request with a valid token, per IP otherwise.
+#[derive(Clone)]
+pub struct ClientLimits {
+    pub users: RateLimiter<ClientKey>,
+    pub anonymous: RateLimiter<ClientKey>,
+}
+
+/// Who `headers` belong to: the access token's user, else the refresh token's (a refresh comes
+/// with an expired access token). Only the signature and expiry are checked, which is enough to
+/// count requests: a forged token falls back to the IP.
+pub fn token_user(headers: &HeaderMap, state: &AppState) -> Option<String> {
+    let access = bearer_token(headers).or_else(|| read_cookie(headers, ACCESS_TOKEN_COOKIE));
+    if let Some(identity) = access.and_then(|token| {
+        verify_token(&token, &state.config.jwt_access_secret, TokenType::Access).ok()
+    }) {
+        return Some(identity.user_id);
+    }
+    read_cookie(headers, REFRESH_TOKEN_COOKIE)
+        .and_then(|token| {
+            verify_token(&token, &state.config.jwt_refresh_secret, TokenType::Refresh).ok()
+        })
+        .map(|identity| identity.user_id)
+}
+
+/// Middleware: `axum::middleware::from_fn_with_state((limits, state), rate_limit_per_client)`.
+pub async fn rate_limit_per_client(
+    State((limits, state)): State<(ClientLimits, AppState)>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let result = match token_user(request.headers(), &state) {
+        Some(user) => limits.users.hit(ClientKey::User(user)),
+        None => limits.anonymous.hit(ClientKey::Ip(client_ip(&request))),
+    };
+    match result {
+        Ok(()) => next.run(request).await,
+        Err(retry_after) => too_many_requests(retry_after),
     }
 }
 
@@ -135,6 +195,17 @@ mod tests {
         assert!(limiter.hit(IpAddr::V4(Ipv4Addr::BROADCAST)).is_ok());
         std::thread::sleep(Duration::from_millis(60));
         assert!(limiter.hit(ip).is_ok());
+    }
+
+    #[test]
+    fn counts_users_apart_from_each_other_and_from_ips() {
+        let limiter = RateLimiter::new(1, Duration::from_secs(60));
+        let ip = ClientKey::Ip(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        assert!(limiter.hit(ip.clone()).is_ok());
+        assert!(limiter.hit(ip).is_err());
+        assert!(limiter.hit(ClientKey::User("a".into())).is_ok());
+        assert!(limiter.hit(ClientKey::User("b".into())).is_ok());
+        assert!(limiter.hit(ClientKey::User("a".into())).is_err());
     }
 
     #[test]

@@ -36,7 +36,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::error::{AppError, AppResult};
 use crate::extract::CurrentUser;
-use crate::rate_limit::{rate_limit, resolve_client_ip, RateLimiter};
+use crate::rate_limit::{rate_limit_per_client, resolve_client_ip, ClientLimits, RateLimiter};
 use crate::state::AppState;
 
 /// Largest accepted request body.
@@ -80,9 +80,16 @@ pub fn app(state: AppState) -> anyhow::Result<Router> {
         .nest("/v1/auth", routes::auth::router())
         .merge(protected)
         .fallback(not_found)
+        // Signed in: per user (a page rendered by SvelteKit makes several calls). Otherwise per IP.
         .layer(middleware::from_fn_with_state(
-            RateLimiter::new(120, Duration::from_secs(60)),
-            rate_limit,
+            (
+                ClientLimits {
+                    users: RateLimiter::new(300, Duration::from_secs(60)),
+                    anonymous: RateLimiter::new(120, Duration::from_secs(60)),
+                },
+                state.clone(),
+            ),
+            rate_limit_per_client,
         ))
         .layer(middleware::from_fn_with_state(
             client_ip_header,
