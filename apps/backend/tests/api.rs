@@ -271,17 +271,50 @@ async fn register_verify_refresh_and_logout() {
     // Right after, the old token still works once more for a concurrent request (a reloaded tab,
     // a preload), so that request doesn't sign the user out.
     let old_refresh = json!({ "refreshToken": session["refresh_token"] });
-    api.call("POST", "/v1/auth/refresh", None, Some(old_refresh.clone()))
-        .await
-        .expect(200);
-    // Once the grace period is over, it stops working.
-    sqlx::query(
-        "UPDATE refresh_tokens SET rotated_at = rotated_at - INTERVAL '1 minute' WHERE token_hash = $1",
+    let res = api
+        .call("POST", "/v1/auth/refresh", None, Some(old_refresh.clone()))
+        .await;
+    res.expect(200);
+    let lost = res.cookies.clone();
+
+    // Later on, it still works while its successor was never used: the response carrying the
+    // successor probably never reached the browser (a reload, a dropped connection).
+    let backdate = |column: &'static str, token: String| {
+        let db = api.db.clone();
+        async move {
+            sqlx::query(&format!(
+                "UPDATE refresh_tokens SET {column} = {column} - INTERVAL '1 minute' WHERE token_hash = $1"
+            ))
+            .bind(sha256_hex(&token))
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+    };
+    backdate("rotated_at", session["refresh_token"].clone()).await;
+    backdate("created_at", lost["refresh_token"].clone()).await;
+    let res = api
+        .call("POST", "/v1/auth/refresh", None, Some(old_refresh.clone()))
+        .await;
+    res.expect(200);
+    let recovered = res.cookies.clone();
+    // The successor that got lost is revoked: only the new one counts.
+    api.call_with_cookies(
+        "POST",
+        "/v1/auth/refresh",
+        &[("refresh_token", &lost["refresh_token"])],
     )
-    .bind(sha256_hex(&session["refresh_token"]))
-    .execute(&api.db)
     .await
-    .unwrap();
+    .expect(401);
+
+    // Once its successor has been used, the old token is dead.
+    api.call_with_cookies(
+        "POST",
+        "/v1/auth/refresh",
+        &[("refresh_token", &recovered["refresh_token"])],
+    )
+    .await
+    .expect(200);
     api.call("POST", "/v1/auth/refresh", None, Some(old_refresh))
         .await
         .expect(401);
