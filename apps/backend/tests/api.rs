@@ -562,6 +562,35 @@ async fn code_endpoints_share_a_rate_limit() {
     .expect(429);
 }
 
+/// Every page the SvelteKit server renders calls the API from the same IP. Signed-in requests are
+/// counted per user, so one person's browsing (or a crowd of users) can't run that IP out and get
+/// everyone's session check refused, which used to sign people out.
+#[tokio::test]
+async fn signed_in_requests_are_limited_per_user_not_per_ip() {
+    let Some(api) = Api::new().await else { return };
+    let ada = api.sign_in(&new_email()).await;
+    let bob = api.sign_in(&new_email()).await;
+
+    // The anonymous budget of this IP (120 a minute, 4 used to sign in) runs out...
+    for _ in 4..120 {
+        let res = api.call("GET", "/v1/auth/me", None, None).await;
+        assert_ne!(res.status, StatusCode::TOO_MANY_REQUESTS);
+    }
+    api.call("GET", "/v1/auth/me", None, None).await.expect(429);
+    // ...without touching signed-in users.
+    api.get("/v1/auth/me", &ada).await;
+
+    // Each user has a budget of their own (300 a minute).
+    for _ in 1..300 {
+        let res = api.call("GET", "/v1/auth/me", Some(&ada), None).await;
+        assert_ne!(res.status, StatusCode::TOO_MANY_REQUESTS);
+    }
+    api.call("GET", "/v1/auth/me", Some(&ada), None)
+        .await
+        .expect(429);
+    api.get("/v1/auth/me", &bob).await;
+}
+
 // ── Categories ───────────────────────────────────────────────────────────────
 
 #[tokio::test]

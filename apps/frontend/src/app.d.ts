@@ -5,6 +5,8 @@ declare global {
         authenticated: boolean;
         accessToken: string | null;
         user: import("@finance-app/shared-types").AuthUser | null;
+        /** The backend couldn't check the session (429, 5xx, no answer); see #lib/server/auth.ts. */
+        unavailable?: boolean;
       };
     }
   }
