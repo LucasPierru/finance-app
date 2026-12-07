@@ -17,15 +17,17 @@ npm run dev:frontend       # start frontend dev server (port 5173)
 npm run dev:backend        # cargo run (port 4000)
 npm run check:frontend     # svelte-check type checking
 npm run check:backend      # cargo clippy, warnings are errors
-npm run test:backend       # cargo test; set TEST_DATABASE_URL to also run tests/api.rs (end-to-end) and tests/db_plaid.rs against a scratch DB
+npm run test:backend       # cargo test; set TEST_DATABASE_URL to also run tests/api.rs (end-to-end) and tests/db_plaid.rs against a scratch DB (migrated automatically)
 npm run gen:types          # regenerate packages/shared-types/src/index.ts from Rust
 npm run build:frontend
 npm run build:backend      # release binary
 ```
 
-Database (Docker required): `npm run db:up`, `db:down`, `db:reset` (wipe volume), `db:seed-categories`. PostgreSQL maps to port 5433; `sql/schema.sql` and the seed run on first start. Schema changes go in `sql/schema.sql`, plus a `sql/migration-NNN-*.sql` for existing databases.
+Database (Docker required): `npm run db:up`, `db:down`, `db:reset` (wipe volume), `db:migrate`. PostgreSQL maps to port 5433.
 
-CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, clippy and all backend tests against a Postgres service, then the frontend type check and build.
+**Migrations**: the schema is the numbered files in `apps/backend/migrations/` (sqlx, embedded in the binary by `src/db.rs`), applied when the backend starts, by `finance-backend migrate`, and by the DB tests. To change the schema, add the next `NNNN_description.sql`; never edit one that has run (checksum error). Keep migrations backward compatible with the previous release (add first, remove later), since a rollback doesn't undo them. Default categories are migrations too.
+
+**CI/CD** (details in `docs/DEPLOYMENT.md`): `ci.yml` (fmt, clippy, backend tests against Postgres, frontend check and build) runs on PRs and inside `deploy.yml`. A push to `main` builds `runway-backend`/`runway-frontend` images tagged `sha-<commit>` and deploys them to staging; a `v*` tag promotes the same images to production after approval. `audit.yml` runs `cargo audit`/`npm audit`. Hosting: DigitalOcean App Platform, Toronto, specs in `.do/`.
 
 ## Backend architecture (`apps/backend`, Rust)
 
@@ -39,13 +41,15 @@ Layers (top → bottom):
 | Services | `src/services/` | Validation and business rules |
 | Repositories | `src/repositories/` | SQL via sqlx (runtime-checked queries, `QueryBuilder` for dynamic filters) |
 
-Other modules: `config.rs` (env), `error.rs` (`AppError`/`AppResult`), `extract.rs` (`CurrentUser`, `JsonBody`), `jwt.rs`, `cookies.rs`, `crypto.rs` (hashing, Plaid token AES-GCM), `plaid.rs` (REST client), `mailer.rs`, `rate_limit.rs`, `models.rs` (API contract).
+Other modules: `config.rs` (env), `error.rs` (`AppError`/`AppResult`), `extract.rs` (`CurrentUser`, `JsonBody`), `db.rs` (migrations), `jwt.rs`, `cookies.rs`, `crypto.rs` (hashing, Plaid token AES-GCM), `plaid.rs` (REST client), `mailer.rs`, `rate_limit.rs`, `models.rs` (API contract).
 
 **Errors**: return `AppError::bad_request/unauthorized/not_found/new(status, msg)`; any other error converts via `?` into `AppError::Internal`, which is logged and returned as a generic 500. Responses are always `{ "message": ... }`.
 
 **Auth**: passwordless email OTP. `POST /v1/auth/request-code` → `POST /v1/auth/verify-code` → access+refresh JWT pair set as `HttpOnly` cookies. Handlers take `CurrentUser`, which accepts the cookie or `Authorization: Bearer`. Refresh tokens are stored hashed; each refresh rotates them. Without SMTP settings, codes are printed to the console.
 
 **Categories**: `user_id IS NULL` rows are the shared defaults; any other row is private to its user. Every category query must be scoped to the defaults plus the current user's own (see `repositories/categories.rs`, `check_usable` for ids coming from requests).
+
+**Behind a proxy**: `CLIENT_IP_HEADER` (e.g. `do-connecting-ip`) tells the rate limiter which header holds the client IP; `rate_limit::resolve_client_ip` stores it as a `ClientIp` request extension. In production, secrets shorter than 32 characters are refused.
 
 **Conventions**: no `unwrap`/`expect` outside tests (clippy denies them); NUMERIC columns are cast to `float8` and dates formatted with `TO_CHAR` in SQL; build output goes to `target/` (set `CARGO_TARGET_DIR` outside OneDrive to keep builds fast).
 
@@ -58,7 +62,7 @@ SvelteKit file-based routing under `src/routes/`. Each route may have:
 
 **Session resolution** (`src/hooks.server.ts`): runs on every request via `resolveAuthSession`, which tries the access-token cookie, then silently refreshes using the refresh token, and writes `event.locals.auth`. The root `+layout.server.ts` redirects unauthenticated users to `/login`.
 
-**API client** (`$lib/requests/api.ts`): exports a single `api` object with `get/post/put/patch/delete` methods. Each method builds the URL from `VITE_API_BASE_URL`, auto-serializes the body to JSON, and throws on error with the parsed `message` from the response. When running in the browser, `credentials: 'include'` and `cache: 'no-store'` are added automatically via `$app/environment`'s `browser` flag — callers don't set these manually.
+**API client** (`$lib/requests/api.ts`): exports a single `api` object with `get/post/put/patch/delete` methods. Each method builds the URL from `PUBLIC_API_BASE_URL`, auto-serializes the body to JSON, and throws on error with the parsed `message` from the response. When running in the browser, `credentials: 'include'` and `cache: 'no-store'` are added automatically via `$app/environment`'s `browser` flag — callers don't set these manually.
 
 Route-specific request helpers in `$lib/requests/{auth,budget,finance,plaid,transactions}.ts` are thin wrappers:
 - SSR helpers (called from `+page.server.ts`) pass `{ headers }` and use `.catch(() => null)` for null-on-failure behavior.
@@ -87,5 +91,6 @@ Backend `apps/backend/.env` (see `src/config.rs` for the full list):
 - `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` (`sandbox`/`development`/`production`)
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`
 - `FRONTEND_ORIGIN` (default `http://localhost:5173`)
+- `CLIENT_IP_HEADER` (only behind a trusted proxy)
 
-Frontend `.env`: `VITE_API_BASE_URL` (default `http://localhost:4000`).
+Frontend `.env`: `PUBLIC_API_BASE_URL` (default `http://localhost:4000`), read at run time through `$env/dynamic/public`. In production also `ORIGIN` (adapter-node).
