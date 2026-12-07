@@ -10,6 +10,7 @@
   import { goto } from "$app/navigation";
   import PaceChart from "#lib/components/overview/PaceChart.svelte";
   import BudgetPaceBar from "#lib/components/overview/BudgetPaceBar.svelte";
+  import UnbudgetedPanel from "#lib/components/overview/UnbudgetedPanel.svelte";
   import { bankState, bankLoading, syncBankData } from "#lib/stores/banking.ts";
   import { createTransactionRequest } from "#lib/stores/ui.ts";
   import { authState, setOnboardingFinished } from "#lib/stores/auth.ts";
@@ -24,6 +25,7 @@
     cumulativeByDay,
     monthClock,
     monthStory,
+    unbudgetedByCategory,
   } from "#lib/utils/overview.ts";
 
   const monthKey = $derived<string>(page.data.txMonth ?? getMonthKey(new Date()));
@@ -116,6 +118,8 @@
   );
   const uncategorized = $derived<number>(current?.uncategorizedCount ?? 0);
   // Spending that isn't in any of the plan's lines.
+  // The same spending, by category, so a transaction filed in the wrong category stands out.
+  const unbudgeted = $derived(unbudgetedByCategory(plan, current, page.data.allCategories ?? [], monthKey));
   const everythingElse = $derived(Math.max((current?.totalExpenses ?? 0) - lines.reduce((sum, l) => sum + l.spent, 0), 0));
   // A bank that needs a new sign-in stays flagged after a reload, not only right after a sync.
   const syncErrors = $derived.by(() => {
@@ -370,10 +374,13 @@
           {/each}
         </div>
         {#if everythingElse > 0.5}
-          <div class="mt-4 flex justify-between border-t border-rule pt-3 text-sm text-subtle">
-            <span>Everything else, not in any line</span>
-            <span class="tabular">{formatMoney(everythingElse, { bare: true, cents: true })}</span>
-          </div>
+          <UnbudgetedPanel
+            total={everythingElse}
+            monthSpending={current?.totalExpenses ?? 0}
+            monthLabel={monthLong}
+            rows={unbudgeted}
+            editHref="/budget/{plan.id}/edit"
+          />
         {/if}
       </section>
     {:else}

@@ -19,7 +19,7 @@
   }
 </script>
 
-<div class="animate-fade-up max-w-2xl space-y-5">
+<div class="animate-fade-up space-y-5">
   <!-- Back link -->
   <a href="/budget" class="inline-flex items-center gap-1.5 text-sm font-semibold text-data hover:text-ink">
     <ArrowLeft class="h-4 w-4" />
@@ -31,5 +31,7 @@
     <p class="mt-1 text-sm text-subtle">Change its lines, income, buffer funds and goals.</p>
   </div>
 
-  <BudgetPlanForm categories={allCategories} editPlan={plan} onupdated={handleUpdated} oncancel={handleCancel} />
+  <div class="rounded-[10px] border border-line bg-panel p-5 md:p-6">
+    <BudgetPlanForm categories={allCategories} editPlan={plan} onupdated={handleUpdated} oncancel={handleCancel} />
+  </div>
 </div>
