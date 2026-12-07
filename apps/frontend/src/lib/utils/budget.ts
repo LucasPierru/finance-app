@@ -1,5 +1,5 @@
 import type { BudgetPlan, BudgetPlanItem, CreateBudgetPlanBody, FinanceCategory } from "@finance-app/shared-types";
-import type { FinanceItem } from "$lib/stores/finance";
+import type { FinanceItem } from "#lib/stores/finance.ts";
 
 export type Period = "weekly" | "biweekly" | "monthly" | "yearly";
 

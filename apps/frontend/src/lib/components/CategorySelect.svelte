@@ -8,7 +8,7 @@
     SelectItem,
     SelectSeparator,
     SelectTrigger,
-  } from "$lib/components/ui/select";
+  } from "#lib/components/ui/select/index.ts";
 
   let {
     categories,

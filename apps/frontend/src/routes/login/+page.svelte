@@ -2,11 +2,11 @@
 
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { Button } from "$lib/components/ui/button";
-  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "$lib/components/ui/card";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { authState, requestLoginCode, verifyLoginCode } from "$lib/stores/auth";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#lib/components/ui/card/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { authState, requestLoginCode, verifyLoginCode } from "#lib/stores/auth.ts";
 
   let email = $state("");
   let code = $state("");

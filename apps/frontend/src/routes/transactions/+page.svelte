@@ -2,7 +2,7 @@
 
 <script module lang="ts">
   import type { PagedTransactionsResult, TransactionSummary } from "@finance-app/shared-types";
-  import { getMonthKey } from "$lib/utils/date";
+  import { getMonthKey } from "#lib/utils/date.ts";
 
   type CachedPage = { pagedTransactions: PagedTransactionsResult; txSummary: TransactionSummary };
   const txCache = new Map<string, CachedPage>();
@@ -22,15 +22,15 @@
 
 <script lang="ts">
   import { page } from "$app/state";
-  import { goto, invalidateAll } from "$app/navigation";
+  import { goto, refreshAll } from "$app/navigation";
   import { onMount } from "svelte";
-  import EntryFormCard from "$lib/components/EntryFormCard.svelte";
-  import FinanceListCard from "$lib/components/FinanceListCard.svelte";
-  import BankEntriesPanel from "$lib/components/transactions/BankEntriesPanel.svelte";
-  import MonthNavigation from "$lib/components/home/MonthNavigation.svelte";
-  import SegmentedControl from "$lib/components/SegmentedControl.svelte";
-  import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "$lib/components/ui/card";
-  import { httpPostPlaidSync } from "$lib/requests/plaid";
+  import EntryFormCard from "#lib/components/EntryFormCard.svelte";
+  import FinanceListCard from "#lib/components/FinanceListCard.svelte";
+  import BankEntriesPanel from "#lib/components/transactions/BankEntriesPanel.svelte";
+  import MonthNavigation from "#lib/components/home/MonthNavigation.svelte";
+  import SegmentedControl from "#lib/components/SegmentedControl.svelte";
+  import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "#lib/components/ui/card/index.ts";
+  import { httpPostPlaidSync } from "#lib/requests/plaid.ts";
   import type { BankConnectionState, BankTransaction } from "@finance-app/shared-types";
   import {
     emptyBankState,
@@ -38,8 +38,8 @@
     getEffectiveFinanceView,
     categorizeBankTransaction,
     type CategorizedBankTransaction,
-  } from "$lib/utils/finance-view";
-  import { formatCurrency } from "$lib/utils/format";
+  } from "#lib/utils/finance-view.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
 
   type TransactionsViewMode = "transactions" | "recurring";
 
@@ -83,7 +83,7 @@
   );
 
   function navigate(patch: Record<string, string | number>) {
-    const params = new URLSearchParams(page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     for (const [key, value] of Object.entries(patch)) {
       if (value === "" || value === null || value === undefined) {
         params.delete(key);
@@ -115,7 +115,7 @@
       }
     }
 
-    goto(`?${params}`, { replaceState: false, keepFocus: true });
+    goto(`?${params}`, { reset: false });
   }
 
   function handleMonthChange(month: string) {
@@ -150,20 +150,20 @@
       accounts: payload.accounts,
       recentTransactions: payload.recentTransactions,
     };
-    await invalidateAll();
+    await refreshAll();
   }
 
   function handleTransactionUpdated(_updated: { transactionId: string }) {
     // Trigger a page reload to re-fetch paged transactions with the new category
-    goto(page.url, { replaceState: true, invalidateAll: true });
+    goto(page.url.href, { replace: true, refreshAll: true });
   }
 
   function handleTransactionDeleted(_transactionId: string) {
-    goto(page.url, { replaceState: true, invalidateAll: true });
+    goto(page.url.href, { replace: true, refreshAll: true });
   }
 
   function handleTransactionCreated() {
-    goto(page.url, { replaceState: true, invalidateAll: true });
+    goto(page.url.href, { replace: true, refreshAll: true });
   }
 
   onMount(() => {
@@ -243,7 +243,7 @@
     onModeChange={(next) => {
       viewMode = next;
       goto(`?${new URLSearchParams({ ...Object.fromEntries(page.url.searchParams), view: next })}`, {
-        replaceState: false,
+        replace: false,
       });
     }}
     onPageChange={handlePageChange}

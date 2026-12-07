@@ -1,8 +1,8 @@
-import { browser } from '$app/environment';
-import { env } from '$env/dynamic/public';
+import { browser } from '$app/env';
+import { PUBLIC_API_BASE_URL } from '$app/env/public';
 
 // Read when the server starts, not at build time, so one image serves staging and production.
-const BASE = (env.PUBLIC_API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '');
+const BASE = (PUBLIC_API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '');
 
 // Exported for the raw-response auth functions that need to forward cookies server-side
 export const API_BASE = BASE;
@@ -16,14 +16,14 @@ async function apiFetch<T>(path: string, init?: Omit<RequestInit, 'body'> & { bo
   if (serialized && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   const res = await fetch(`${BASE}${path}`, {
-    ...(browser ? { credentials: 'include', cache: 'no-store' } : {}),
+    ...browser ? { credentials: 'include', cache: 'no-store' } : {},
     ...rest,
     headers,
-    ...(serialized !== undefined ? { body: serialized } : {}),
+    ...serialized !== undefined ? { body: serialized } : {}
   });
 
   if (!res.ok) {
-    const { message } = (await res.json().catch(() => ({}))) as { message?: string };
+    const { message } = await res.json().catch(() => ({})) as { message?: string };
     throw new Error(message ?? `Error ${res.status}`);
   }
 

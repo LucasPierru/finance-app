@@ -4,7 +4,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { ArrowLeft } from "lucide-svelte";
-  import BudgetPlanForm from "$lib/components/BudgetPlanForm.svelte";
+  import BudgetPlanForm from "#lib/components/BudgetPlanForm.svelte";
   import type { BudgetPlan, FinanceCategory } from "@finance-app/shared-types";
 
   const allCategories = $derived<FinanceCategory[]>(page.data.allCategories ?? []);

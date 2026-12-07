@@ -1,6 +1,6 @@
 # Frontend
 
-SvelteKit 2 / Svelte 5 app, built with `adapter-node` (a Node server, also packaged as a Docker
+SvelteKit 3 / Svelte 5 app, built with `adapter-node` (a Node server, also packaged as a Docker
 image: see `Dockerfile` and `docs/DEPLOYMENT.md`). Architecture and conventions are in the
 repository's `CLAUDE.md`.
 

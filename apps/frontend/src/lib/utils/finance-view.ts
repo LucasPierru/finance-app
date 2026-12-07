@@ -3,9 +3,9 @@ import type {
   FinanceStatePayload,
   InvestmentSettings,
   ProjectionPoint,
-} from "$lib/stores/finance";
+} from "#lib/stores/finance.ts";
 import type { BankConnectionState, BankTransaction, FinanceCategory } from "@finance-app/shared-types";
-import { DEFAULT_INVESTMENT_SETTINGS } from "$lib/utils/investment-settings";
+import { DEFAULT_INVESTMENT_SETTINGS } from "#lib/utils/investment-settings.ts";
 
 export type { FinanceCategory };
 

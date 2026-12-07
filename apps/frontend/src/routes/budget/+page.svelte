@@ -3,17 +3,17 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "$lib/components/ui/card";
-  import { Button } from "$lib/components/ui/button";
-  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "$lib/utils/finance-view";
-  import { httpDeleteBudgetPlan, httpPutBudgetPlan, httpPutBudgetPlanFavorite } from "$lib/requests/budget";
-  import { Input } from "$lib/components/ui/input";
-  import BudgetPlanForm from "$lib/components/BudgetPlanForm.svelte";
-  import DeleteModal from "$lib/components/DeleteModal.svelte";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import BudgetBarChart from "$lib/components/BudgetBarChart.svelte";
-  import BudgetDonutChart from "$lib/components/BudgetDonutChart.svelte";
-  import MonthNavigation from "$lib/components/home/MonthNavigation.svelte";
+  import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "#lib/components/ui/card/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "#lib/utils/finance-view.ts";
+  import { httpDeleteBudgetPlan, httpPutBudgetPlan, httpPutBudgetPlanFavorite } from "#lib/requests/budget.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import BudgetPlanForm from "#lib/components/BudgetPlanForm.svelte";
+  import DeleteModal from "#lib/components/DeleteModal.svelte";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import BudgetBarChart from "#lib/components/BudgetBarChart.svelte";
+  import BudgetDonutChart from "#lib/components/BudgetDonutChart.svelte";
+  import MonthNavigation from "#lib/components/home/MonthNavigation.svelte";
   import type { BudgetPlan, BudgetPlanItem } from "@finance-app/shared-types";
   import {
     periodLabel,
@@ -25,11 +25,11 @@
     isSpendingItem,
     planToBody,
     type CostItem,
-  } from "$lib/utils/budget";
-  import { formatCurrency } from "$lib/utils/format";
-  import { getMonthKey } from "$lib/utils/date";
+  } from "#lib/utils/budget.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
+  import { getMonthKey } from "#lib/utils/date.ts";
   import { Star, Pencil, Trash2, X } from "lucide-svelte";
-  import { errorMessage, notify } from "$lib/stores/notifications";
+  import { errorMessage, notify } from "#lib/stores/notifications.ts";
 
   const financeState = $derived(page.data.initialFinanceState ?? emptyFinanceState);
   const bankState = $derived(page.data.initialBankState ?? emptyBankState);
@@ -70,9 +70,9 @@
   });
 
   function handleMonthChange(month: string) {
-    const params = new URLSearchParams(page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     params.set("month", month);
-    goto(`?${params}`, { replaceState: false, keepFocus: true });
+    goto(`?${params}`, { reset: false });
   }
 
   const planHealth = $derived(selectedPlan ? buildPlanHealth(selectedPlan, currentMonthCosts) : null);

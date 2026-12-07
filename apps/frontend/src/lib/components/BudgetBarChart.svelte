@@ -1,11 +1,11 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import { Card, CardContent, CardHeader, CardTitle } from "$lib/components/ui/card";
-  import type { CostItem, Period } from "$lib/utils/budget";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.ts";
+  import type { CostItem, Period } from "#lib/utils/budget.ts";
   import type { BudgetPlan } from "@finance-app/shared-types";
-  import { toMonthly, spentForItem, isSpendingItem } from "$lib/utils/budget";
-  import { formatCurrency } from "$lib/utils/format";
+  import { toMonthly, spentForItem, isSpendingItem } from "#lib/utils/budget.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
 
   let {
     selectedPlan,

@@ -1,8 +1,8 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import type { FinanceItem } from "$lib/stores/finance";
-  import { formatCurrency } from "$lib/utils/format";
+  import type { FinanceItem } from "#lib/stores/finance.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
 
   type Variant = "income" | "expense";
 
