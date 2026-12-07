@@ -3,12 +3,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Button } from "$lib/components/ui/button";
-  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "$lib/components/ui/card";
-  import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "$lib/components/ui/table";
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
-  import { SlidersHorizontal, Pencil, Trash2, LoaderCircle, ArrowUpDown, ArrowUp, ArrowDown, Calendar as CalendarIcon } from "lucide-svelte";
+  import { Search, X, ArrowUpDown, ArrowUp, ArrowDown, ChevronDown, Calendar as CalendarIcon } from "lucide-svelte";
   import CategorySelect from "$lib/components/CategorySelect.svelte";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import * as Drawer from "$lib/components/ui/drawer";
@@ -17,16 +15,18 @@
   import { Calendar as CalendarPicker } from "$lib/components/ui/calendar";
   import { parseDate, type DateValue } from "@internationalized/date";
   import { httpPostManualTransaction, httpPatchTransaction, httpDeleteTransaction } from "$lib/requests/transactions";
-  import type { FinanceCategory } from "@finance-app/shared-types";
+  import type { BankAccount, FinanceCategory } from "@finance-app/shared-types";
   import { createTransactionRequest, get } from "$lib/stores/ui";
-  import { formatCurrency } from "$lib/utils/format";
-  import Pagination from "$lib/components/Pagination.svelte";
+  import { formatFlowAmount, formatMoney } from "$lib/utils/money";
+  import { getMonthKey } from "$lib/utils/date";
   import DeleteModal from "$lib/components/DeleteModal.svelte";
 
-  type Mode = "transactions" | "recurring";
+  type Mode = "transactions" | "uncategorized" | "recurring";
 
   interface TransactionItem {
     transactionId: string;
+    accountId?: string;
+    merchantKey?: string;
     date: string;
     name: string;
     merchantName: string | null;
@@ -80,7 +80,14 @@
     serverTotalPages = 1,
     serverTotal = 0,
     filters = { flow: "", search: "", minAmount: "", maxAmount: "", categoryId: "", subCategoryId: "", counted: "", sortBy: "", sortDir: "" },
-    onRefresh,
+    totalIncome = 0,
+    totalExpenses = 0,
+    transferCount = 0,
+    uncategorizedCount = 0,
+    pageSize = 20,
+    accounts = [],
+    month,
+    onMonthChange,
     onModeChange,
     onPageChange,
     onFilterChange,
@@ -101,7 +108,17 @@
     serverTotalPages?: number;
     serverTotal?: number;
     filters?: ActiveFilters;
-    onRefresh: () => Promise<void> | void;
+    totalIncome?: number;
+    totalExpenses?: number;
+    transferCount?: number;
+    /** Counted transactions without a category this month, for the tab's count. */
+    uncategorizedCount?: number;
+    pageSize?: number;
+    /** The bank accounts, to name each transaction's account. */
+    accounts?: BankAccount[];
+    /** `YYYY-MM` */
+    month: string;
+    onMonthChange: (month: string) => void;
     onModeChange: (value: Mode) => void;
     onPageChange?: (page: number) => void;
     onFilterChange?: (patch: Record<string, string>) => void;
@@ -120,16 +137,6 @@
     return () => mq.removeEventListener("change", fn);
   });
 
-  let syncing = $state(false);
-
-  async function handleRefresh() {
-    syncing = true;
-    try {
-      await onRefresh();
-    } finally {
-      syncing = false;
-    }
-  }
 
   // Client-side pagination only used for recurring entries
   let recurringPage = $state(1);
@@ -154,50 +161,54 @@
   );
   const hasActiveFilters = $derived(activeFilterCount > 0);
 
-  // ── Filter modal state ────────────────────────────────────────────────────
-  let filterModalOpen = $state(false);
-  let draftSearch = $state("");
-  let draftFlow = $state("");
-  let draftMinAmount = $state("");
-  let draftMaxAmount = $state("");
-  let draftCategoryId = $state("");
-  let draftSubCategoryId = $state("");
-  let draftCounted = $state("");
+  // ── Filters: month, category, amount and "counted in totals", each its own dropdown ──
   const countedLabels: Record<string, string> = {
-    "": "All transactions",
-    true: "Counted in totals",
-    false: "Left out of totals",
+    "": "Counted in totals",
+    true: "Counted only",
+    false: "Left out only",
   };
 
-  const draftSubCategoryOptions = $derived(categories.find((c) => c.id === draftCategoryId)?.subCategories ?? []);
-
-  function openFilterModal() {
-    draftSearch = filters.search;
-    draftFlow = filters.flow;
-    draftMinAmount = filters.minAmount;
-    draftMaxAmount = filters.maxAmount;
-    draftCategoryId = filters.categoryId;
-    draftSubCategoryId = filters.subCategoryId;
-    draftCounted = filters.counted;
-    filterModalOpen = true;
-  }
-
-  function applyFilters() {
-    onFilterChange?.({
-      search: draftSearch,
-      flow: draftFlow,
-      minAmount: draftMinAmount,
-      maxAmount: draftMaxAmount,
-      categoryId: draftCategoryId,
-      subCategoryId: draftSubCategoryId,
-      counted: draftCounted,
+  const months = $derived.by(() => {
+    const now = new Date();
+    return Array.from({ length: 25 }, (_, i) => {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      return { key: getMonthKey(d), label: d.toLocaleDateString("en-CA", { month: "short", year: "numeric" }) };
     });
-    filterModalOpen = false;
+  });
+  const monthLabel = (key: string) => months.find((m) => m.key === key)?.label ?? key;
+
+  const filterCategory = $derived(categories.find((c) => c.id === filters.categoryId));
+  const categoryFilterLabel = $derived(
+    filterCategory
+      ? `${filterCategory.name}${filters.subCategoryId ? ` › ${filterCategory.subCategories.find((sc) => sc.id === filters.subCategoryId)?.name ?? ""}` : ""}`
+      : "Category",
+  );
+
+  let amountOpen = $state(false);
+  let draftMinAmount = $state("");
+  let draftMaxAmount = $state("");
+  $effect(() => {
+    if (amountOpen) {
+      draftMinAmount = filters.minAmount;
+      draftMaxAmount = filters.maxAmount;
+    }
+  });
+  const amountLabel = $derived(
+    filters.minAmount && filters.maxAmount
+      ? `${filters.minAmount}–${filters.maxAmount}`
+      : filters.minAmount
+        ? `${filters.minAmount} or more`
+        : filters.maxAmount
+          ? `Up to ${filters.maxAmount}`
+          : "Amount",
+  );
+  function applyAmount() {
+    onFilterChange?.({ minAmount: draftMinAmount, maxAmount: draftMaxAmount });
+    amountOpen = false;
   }
 
-  function clearAndCloseFilters() {
+  function clearFilters() {
     onFilterChange?.({ search: "", flow: "", minAmount: "", maxAmount: "", categoryId: "", subCategoryId: "", counted: "" });
-    filterModalOpen = false;
   }
 
   // ── Create manual transaction modal ──────────────────────────────────────
@@ -351,12 +362,60 @@
     editFlow = tx.flow;
     editIsInternal = tx.isInternal ?? false;
     applyToSimilar = false;
+    showAllCategories = false;
   }
 
   function openDeleteModal(tx: TransactionItem) {
     deleteTx = tx;
     deleteModalOpen = true;
   }
+
+  // ── Display helpers ───────────────────────────────────────────────────────
+  const shortDate = (iso: string) =>
+    new Date(`${iso}T12:00:00`).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+  const longDate = (iso: string) =>
+    new Date(`${iso}T12:00:00`).toLocaleDateString("en-CA", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const leftOut = (tx: TransactionItem) => Boolean(tx.isTransfer || tx.isInternal);
+  // Same rule as the server's count: counted, and no category saved.
+  const needsCategory = (tx: TransactionItem) => !leftOut(tx) && !tx.categoryId;
+  const categoryText = (tx: TransactionItem) =>
+    tx.isInternal
+      ? "Internal, not counted"
+      : tx.isTransfer
+        ? "Transfer, not counted"
+        : `${tx.resolvedCategory}${tx.subCategoryName ? ` › ${tx.subCategoryName}` : ""}`;
+  const accountNames = $derived(new Map(accounts.map((a) => [a.accountId, `${a.name}${a.mask ? ` ..${a.mask}` : ""}`])));
+  const accountName = (tx: TransactionItem) => (tx.accountId ? accountNames.get(tx.accountId) : undefined) ?? "";
+  const firstShown = $derived((serverPage - 1) * pageSize + 1);
+  const lastShown = $derived(Math.min(serverPage * pageSize, serverTotal));
+  const listMode = $derived(mode !== "recurring");
+
+  // Category chips in the edit panel: the chosen one, then the ones used most on this page.
+  let showAllCategories = $state(false);
+  const suggestedCategories = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const tx of transactions) {
+      const id = tx.categoryId;
+      if (id && tx.flow === editFlow) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    const ranked = editFlowCategories
+      .filter((c) => c.id !== editCategoryId)
+      .sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0));
+    const chosen = editFlowCategories.find((c) => c.id === editCategoryId);
+    return [...(chosen ? [chosen] : []), ...ranked].slice(0, 4);
+  });
+  const editSubCategories = $derived(categories.find((c) => c.id === editCategoryId)?.subCategories ?? []);
+  function pickCategory(id: string) {
+    editCategoryId = id;
+    editSubCategoryId = "";
+    editSelectedValue = id;
+  }
+  // Same merchant on this page, for the "similar" note.
+  const similarOnPage = $derived(
+    modalTx?.merchantKey
+      ? transactions.filter((t) => t.merchantKey === modalTx?.merchantKey && t.transactionId !== modalTx?.transactionId)
+      : [],
+  );
 
   function closeModal() {
     modalTx = null;
@@ -388,6 +447,7 @@
       await httpDeleteTransaction(deleteTx.transactionId);
       const id = deleteTx.transactionId;
       deleteTx = null;
+      if (modalTx?.transactionId === id) closeModal();
       onTransactionDeleted?.(id);
     } finally {
       deleteLoading = false;
@@ -395,309 +455,267 @@
   }
 </script>
 
-<Card class="mt-5">
-  <CardHeader>
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <CardTitle>{mode === "transactions" ? "Synced Transactions" : "Detected Recurring Entries"}</CardTitle>
-        <CardDescription>
-          {#if mode === "transactions"}
-            {#if !connected}
-              Connect a bank account in Settings to unlock month-by-month transaction history.
-            {:else}
-              {serverTotal} transaction{serverTotal === 1 ? "" : "s"} found.
-            {/if}
-          {:else}
-            Likely weekly/biweekly/monthly/quarterly patterns from synced transactions.
-          {/if}
-        </CardDescription>
-      </div>
 
-      {#if mode === "transactions" && (hasSyncedData || serverTotal > 0)}
-        <Button variant={hasActiveFilters ? "default" : "outline"} size="sm" onclick={openFilterModal} class="md:hidden">
-          <SlidersHorizontal class="h-3.5 w-3.5" />
-          Filters{hasActiveFilters ? ` (${activeFilterCount})` : ""}
-        </Button>
-      {/if}
-
-      <div class="hidden items-center gap-2 md:flex">
-        <Button
-          variant={mode === "transactions" ? "default" : "outline"}
-          size="sm"
-          onclick={() => switchMode("transactions")}>Transactions</Button
-        >
-        <Button variant={mode === "recurring" ? "default" : "outline"} size="sm" onclick={() => switchMode("recurring")}
-          >Recurring</Button
-        >
-        {#if mode === "transactions"}
-          <Button variant="outline" size="sm" onclick={openCreateModal}>+ Add</Button>
-        {/if}
-        {#if mode === "transactions" && (hasSyncedData || serverTotal > 0)}
-          <Button variant={hasActiveFilters ? "default" : "outline"} size="sm" onclick={openFilterModal}>
-            <SlidersHorizontal class="mr-1.5 h-3.5 w-3.5" />
-            Filters{hasActiveFilters ? ` (${activeFilterCount})` : ""}
-          </Button>
-        {/if}
-        {#if connected}
-          <Button variant="outline" size="sm" onclick={handleRefresh} disabled={syncing}>
-            {#if syncing}
-              <LoaderCircle class="animate-spin" />
-              Syncing...
-            {:else}
-              Refresh
-            {/if}
-          </Button>
-        {/if}
-      </div>
-    </div>
-
-  </CardHeader>
-
-  <CardContent class="p-0">
-    {#if mode === "transactions"}
-      {#if serverTotal === 0 && !connected}
-        <p class="px-5 py-10 text-center text-sm text-slate-500">
-          No bank connected. Use <strong>+ Add</strong> to log transactions manually.
-        </p>
-      {:else if serverTotal === 0 && !synced}
-        <p class="px-5 py-10 text-center text-sm text-slate-500">Syncing bank data...</p>
-      {:else if serverTotal === 0 && !hasSyncedData}
-        <p class="px-5 py-10 text-center text-sm text-slate-500">No synced transactions yet. Click refresh.</p>
-      {:else}
-        <div class="space-y-4 px-3 pb-4 pt-3 md:px-5 md:pt-4">
-          {#if transactions.length === 0}
-            <p class="rounded-lg border border-[#252a3a] px-5 py-8 text-center text-sm text-slate-500">
-              No transactions found.
-            </p>
-          {:else}
-            <!-- Mobile cards -->
-            <div class="space-y-2 md:hidden">
-              {#each transactions as tx (tx.transactionId)}
-                <article class="rounded-xl border border-[#252a3a] bg-[#13161e] px-4 py-3">
-                  <!-- Row 1: name + amount -->
-                  <div class="flex items-start justify-between gap-3">
-                    <p class="min-w-0 truncate text-base font-medium text-slate-100">{tx.name}</p>
-                    <p class="shrink-0 text-base font-semibold {tx.flow === 'income' ? 'text-emerald-400' : 'text-rose-400'}">
-                      {tx.flow === "income" ? "+" : "-"}{formatCurrency(Math.abs(tx.amount), tx.isoCurrencyCode)}
-                    </p>
-                  </div>
-                  <!-- Row 2: category + date + badges + actions -->
-                  <div class="mt-2 flex items-center justify-between gap-2">
-                    <div class="flex min-w-0 flex-col gap-0.5">
-                      <p class="truncate text-sm text-slate-400">
-                        {tx.resolvedCategory}{tx.subCategoryName ? ` · ${tx.subCategoryName}` : ""}
-                      </p>
-                      <div class="flex items-center gap-1.5">
-                        <span class="text-sm text-slate-500">{tx.date}</span>
-                        {#if tx.isInternal}
-                          <span class="rounded-full bg-slate-700/60 px-1.5 py-0.5 text-xs text-slate-400">Internal</span>
-                        {/if}
-                        {#if tx.isTransfer}
-                          <span class="rounded-full bg-amber-900/40 px-1.5 py-0.5 text-xs text-amber-400">Transfer</span>
-                        {/if}
-                      </div>
-                    </div>
-                    <div class="flex shrink-0 gap-1">
-                      <button
-                        onclick={() => openEditModal(tx)}
-                        class="rounded-lg p-2 text-blue-400 transition-colors hover:bg-blue-950/50 hover:text-blue-300"
-                      >
-                        <Pencil class="h-4 w-4" />
-                      </button>
-                      <button
-                        onclick={() => openDeleteModal(tx)}
-                        class="rounded-lg p-2 text-rose-500 transition-colors hover:bg-rose-950/50 hover:text-rose-400"
-                      >
-                        <Trash2 class="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              {/each}
-            </div>
-
-            <!-- Desktop table -->
-            <div class="hidden md:block">
-              <Table class="table-fixed w-full">
-                <TableHeader class="border-b border-[#252a3a] bg-[#1c2030]">
-                  <TableRow class="border-none">
-                    <TableHead class="w-[110px] px-3 py-3">
-                      <button
-                        class="flex items-center gap-1 text-slate-400 transition-colors hover:text-slate-200"
-                        onclick={() => handleSort("date")}
-                      >
-                        Date
-                        {#if filters.sortBy === "date"}
-                          {#if filters.sortDir === "asc"}<ArrowUp class="h-3.5 w-3.5" />{:else}<ArrowDown class="h-3.5 w-3.5" />{/if}
-                        {:else}
-                          <ArrowUpDown class="h-3.5 w-3.5 opacity-40" />
-                        {/if}
-                      </button>
-                    </TableHead>
-                    <TableHead class="w-[25%] px-3 py-3">
-                      <button
-                        class="flex items-center gap-1 text-slate-400 transition-colors hover:text-slate-200"
-                        onclick={() => handleSort("name")}
-                      >
-                        Name
-                        {#if filters.sortBy === "name"}
-                          {#if filters.sortDir === "asc"}<ArrowUp class="h-3.5 w-3.5" />{:else}<ArrowDown class="h-3.5 w-3.5" />{/if}
-                        {:else}
-                          <ArrowUpDown class="h-3.5 w-3.5 opacity-40" />
-                        {/if}
-                      </button>
-                    </TableHead>
-                    <TableHead class="w-[20%] px-3 py-3">Merchant</TableHead>
-                    <TableHead class="w-[20%] px-3 py-3">Category</TableHead>
-                    <TableHead class="w-[120px] px-3 py-3 text-right">
-                      <button
-                        class="ml-auto flex items-center gap-1 text-slate-400 transition-colors hover:text-slate-200"
-                        onclick={() => handleSort("amount")}
-                      >
-                        Amount
-                        {#if filters.sortBy === "amount"}
-                          {#if filters.sortDir === "asc"}<ArrowUp class="h-3.5 w-3.5" />{:else}<ArrowDown class="h-3.5 w-3.5" />{/if}
-                        {:else}
-                          <ArrowUpDown class="h-3.5 w-3.5 opacity-40" />
-                        {/if}
-                      </button>
-                    </TableHead>
-                    <TableHead class="w-[76px] px-2 py-3"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {#each transactions as tx (tx.transactionId)}
-                    <TableRow class="hover:bg-[#1c2030]">
-                      <TableCell class="whitespace-nowrap px-3 py-3 text-slate-400">{tx.date}</TableCell>
-                      <TableCell class="truncate px-3 py-3 text-slate-200" title={tx.name}>{tx.name}</TableCell>
-                      <TableCell class="truncate px-3 py-3 text-slate-400" title={tx.merchantName ?? ""}
-                        >{tx.merchantName ?? "-"}</TableCell
-                      >
-                      <TableCell class="px-3 py-3 text-slate-400">
-                        <span class="flex items-center gap-1.5">
-                          {tx.resolvedCategory}{tx.subCategoryName ? ` · ${tx.subCategoryName}` : ""}
-                          {#if tx.isInternal}
-                            <span class="rounded-full bg-slate-700/60 px-1.5 py-0.5 text-xs text-slate-400"
-                              >Internal</span
-                            >
-                          {/if}
-                          {#if tx.isTransfer}
-                            <span class="rounded-full bg-amber-900/40 px-1.5 py-0.5 text-xs text-amber-400"
-                              >Transfer</span
-                            >
-                          {/if}
-                        </span>
-                      </TableCell>
-                      <TableCell
-                        class="whitespace-nowrap px-3 py-3 text-right font-semibold {tx.flow === 'income'
-                          ? 'text-emerald-400'
-                          : 'text-rose-400'}"
-                      >
-                        {tx.flow === "income" ? "+" : "-"}{formatCurrency(Math.abs(tx.amount), tx.isoCurrencyCode)}
-                      </TableCell>
-                      <TableCell class="px-2 py-3">
-                        <div class="flex items-center gap-0.5">
-                          <button
-                            onclick={() => openEditModal(tx)}
-                            class="rounded p-2 text-slate-500 transition-colors hover:bg-slate-800 hover:text-slate-300"
-                            title="Edit"
-                          >
-                            <Pencil class="h-4 w-4" />
-                          </button>
-                          <button
-                            onclick={() => openDeleteModal(tx)}
-                            class="rounded p-2 text-slate-500 transition-colors hover:bg-rose-900/40 hover:text-rose-400"
-                            title="Delete"
-                          >
-                            <Trash2 class="h-4 w-4" />
-                          </button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  {/each}
-                </TableBody>
-              </Table>
-            </div>
-          {/if}
-        </div>
-
-        <Pagination
-          currentPage={serverPage}
-          totalPages={serverTotalPages}
-          onchange={(p) => onPageChange?.(p)}
-        />
-      {/if}
-    {:else if !connected}
-      <p class="px-5 py-8 text-center text-sm text-slate-500">No bank connected yet.</p>
-    {:else if !synced}
-      <p class="px-5 py-8 text-center text-sm text-slate-500">Recurring detection starts after sync.</p>
-    {:else if recurringEntries.length === 0}
-      <p class="px-5 py-8 text-center text-sm text-slate-500">No recurring entries detected yet.</p>
+{#snippet sortButton(col: string, label: string, alignEnd = false)}
+  <button
+    type="button"
+    class="inline-flex items-center gap-1 font-medium hover:text-ink {alignEnd ? 'ml-auto' : ''}"
+    onclick={() => handleSort(col)}
+    aria-label="Sort by {label.toLowerCase()}"
+  >
+    {label}
+    {#if filters.sortBy === col}
+      {#if filters.sortDir === "asc"}<ArrowUp class="h-3.5 w-3.5" />{:else}<ArrowDown class="h-3.5 w-3.5" />{/if}
     {:else}
-      <div class="space-y-2 px-3 pb-3 pt-3 md:hidden">
-        {#each pagedRecurringEntries as entry (entry.merchantKey)}
-          <article class="rounded-xl border border-[#252a3a] bg-[#13161e] px-4 py-3">
-            <div class="flex items-start justify-between gap-3">
-              <p class="min-w-0 truncate text-base font-medium text-slate-100">{entry.displayName}</p>
-              <p class="shrink-0 text-base font-semibold {entry.flow === 'income' ? 'text-emerald-400' : 'text-rose-400'}">
-                {formatCurrency(entry.averageAmount, "USD")}
-              </p>
-            </div>
-            <div class="mt-2 flex items-center justify-between gap-2">
-              <div class="flex min-w-0 flex-col gap-0.5">
-                <p class="truncate text-sm text-slate-400">{entry.resolvedCategory}</p>
-                <div class="flex items-center gap-1.5">
-                  <span class="text-sm text-slate-500 capitalize">{entry.cadence}</span>
-                  <span class="text-sm text-slate-600">· {entry.occurrences}×</span>
-                </div>
-              </div>
-              <p class="shrink-0 text-xs text-slate-500">{entry.lastSeenDate}</p>
-            </div>
-          </article>
-        {/each}
-      </div>
-
-      <div class="hidden overflow-x-auto md:block">
-        <Table>
-          <TableHeader class="border-y border-[#252a3a] bg-[#1c2030]">
-            <TableRow class="border-none">
-              <TableHead class="px-5 py-3">Name</TableHead>
-              <TableHead class="px-5 py-3">Type</TableHead>
-              <TableHead class="px-5 py-3">Category</TableHead>
-              <TableHead class="px-5 py-3">Cadence</TableHead>
-              <TableHead class="px-5 py-3">Avg Amount</TableHead>
-              <TableHead class="px-5 py-3">Occurrences</TableHead>
-              <TableHead class="px-5 py-3">Last Seen</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {#each pagedRecurringEntries as entry (entry.merchantKey)}
-              <TableRow class="hover:bg-[#1c2030]">
-                <TableCell class="px-5 py-3 text-slate-200">{entry.displayName}</TableCell>
-                <TableCell class="px-5 py-3 capitalize text-slate-400">{entry.flow}</TableCell>
-                <TableCell class="px-5 py-3 text-slate-400">{entry.resolvedCategory}</TableCell>
-                <TableCell class="px-5 py-3 capitalize text-slate-400">{entry.cadence}</TableCell>
-                <TableCell
-                  class="px-5 py-3 font-semibold {entry.flow === 'income' ? 'text-emerald-400' : 'text-rose-400'}"
-                >
-                  {formatCurrency(entry.averageAmount, "USD")}
-                </TableCell>
-                <TableCell class="px-5 py-3 text-slate-400">{entry.occurrences}</TableCell>
-                <TableCell class="px-5 py-3 text-slate-400">{entry.lastSeenDate}</TableCell>
-              </TableRow>
-            {/each}
-          </TableBody>
-        </Table>
-      </div>
-
-      <Pagination
-        currentPage={recurringPage}
-        totalPages={recurringTotalPages}
-        onchange={(p) => (recurringPage = p)}
-      />
+      <ArrowUpDown class="h-3.5 w-3.5 opacity-40" />
     {/if}
-  </CardContent>
-</Card>
+  </button>
+{/snippet}
+
+{#snippet chip(label: string, active: boolean)}
+  <span class="inline-flex h-11 items-center gap-2 rounded-md border border-control bg-panel px-3.5 text-sm whitespace-nowrap {active ? 'font-semibold' : ''}">
+    {label}<ChevronDown class="h-4 w-4 text-subtle" />
+  </span>
+{/snippet}
+
+<!-- Tabs, search and filters -->
+<div class="flex flex-wrap items-center gap-2.5">
+  <div class="inline-flex rounded-lg border border-line bg-panel-2 p-[3px] text-sm" role="tablist" aria-label="View">
+    {#each [{ id: "transactions", label: "All" }, { id: "uncategorized", label: "Needs a category" }, { id: "recurring", label: "Recurring" }] as tab (tab.id)}
+      <button
+        type="button"
+        role="tab"
+        aria-selected={mode === tab.id}
+        onclick={() => switchMode(tab.id as Mode)}
+        class="rounded-md px-3.5 py-[7px] {mode === tab.id ? 'bg-panel font-semibold text-ink shadow-[0_1px_0_var(--color-line)]' : tab.id === 'recurring' ? 'text-subtle hover:text-ink' : 'text-ink'}"
+      >
+        {tab.label}
+        {#if tab.id === "uncategorized" && uncategorizedCount > 0}
+          <b class="tabular ml-0.5 text-signal-text">{uncategorizedCount}</b>
+        {:else if tab.id === "recurring" && recurringEntries.length > 0}
+          <span class="tabular ml-0.5">{recurringEntries.length}</span>
+        {/if}
+      </button>
+    {/each}
+  </div>
+
+  {#if listMode}
+    <label class="flex h-11 min-w-0 flex-[1_1_240px] items-center gap-2 rounded-md border border-control bg-panel px-3">
+      <span class="sr-only">Search transactions</span>
+      <Search class="h-4 w-4 shrink-0 text-subtle" />
+      <input
+        class="h-full w-full border-0 bg-transparent p-0 text-base text-ink shadow-none outline-none placeholder:text-subtle focus:ring-0"
+        placeholder="Search name or merchant"
+        value={filters.search}
+        oninput={(e) => onSearchInput?.((e.currentTarget as HTMLInputElement).value)}
+      />
+    </label>
+
+    <Select type="single" value={month} onValueChange={(v) => v && onMonthChange(v)}>
+      <SelectTrigger aria-label="Month" class="!h-11 w-auto gap-2 border-control px-3.5 text-sm">{monthLabel(month)}</SelectTrigger>
+      <SelectContent class="max-h-72">
+        {#each months as m (m.key)}<SelectItem value={m.key} label={m.label} />{/each}
+      </SelectContent>
+    </Select>
+
+    <Select type="single" value={filters.subCategoryId || filters.categoryId} onValueChange={(v) => {
+      const parent = categories.find((c) => c.subCategories.some((sc) => sc.id === v));
+      onFilterChange?.(parent ? { categoryId: parent.id, subCategoryId: v } : { categoryId: v, subCategoryId: "" });
+    }}>
+      <SelectTrigger aria-label="Category" class="!h-11 w-auto max-w-56 gap-2 border-control px-3.5 text-sm {filters.categoryId ? 'font-semibold' : ''}"><span class="truncate">{categoryFilterLabel}</span></SelectTrigger>
+      <SelectContent class="max-h-80">
+        <SelectItem value="" label="All categories" />
+        {#each categories as cat (cat.id)}
+          <SelectItem value={cat.id} label={cat.name} />
+          {#each cat.subCategories as sub (sub.id)}<SelectItem value={sub.id} label={`${cat.name} › ${sub.name}`} class="pl-6" />{/each}
+        {/each}
+      </SelectContent>
+    </Select>
+
+    <Popover.Root bind:open={amountOpen}>
+      <Popover.Trigger aria-label="Amount">{@render chip(amountLabel, Boolean(filters.minAmount || filters.maxAmount))}</Popover.Trigger>
+      <Popover.Content align="start" class="w-72">
+        <form class="flex flex-col gap-3" onsubmit={(e) => { e.preventDefault(); applyAmount(); }}>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="flex flex-col gap-1.5"><Label for="f-min">From</Label><Input id="f-min" type="number" min="0" placeholder="0" bind:value={draftMinAmount} /></div>
+            <div class="flex flex-col gap-1.5"><Label for="f-max">To</Label><Input id="f-max" type="number" min="0" placeholder="No limit" bind:value={draftMaxAmount} /></div>
+          </div>
+          <div class="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onclick={() => { draftMinAmount = ""; draftMaxAmount = ""; applyAmount(); }}>Clear</Button>
+            <Button type="submit" size="sm">Apply</Button>
+          </div>
+        </form>
+      </Popover.Content>
+    </Popover.Root>
+
+    <Select type="single" value={filters.counted} onValueChange={(v) => onFilterChange?.({ counted: v })}>
+      <SelectTrigger aria-label="Counted in totals" class="!h-11 w-auto gap-2 border-control px-3.5 text-sm {filters.counted ? 'font-semibold' : ''}">{countedLabels[filters.counted] ?? countedLabels[""]}</SelectTrigger>
+      <SelectContent>
+        <SelectItem value="" label="Everything" />
+        <SelectItem value="true" label="Counted in totals only" />
+        <SelectItem value="false" label="Left out only (transfers)" />
+      </SelectContent>
+    </Select>
+
+    {#if hasActiveFilters}
+      <button type="button" class="inline-flex items-center gap-1 text-sm font-semibold text-data hover:underline" onclick={clearFilters}><X class="h-4 w-4" /> Clear</button>
+    {/if}
+  {/if}
+</div>
+
+<div class="mt-[18px] flex flex-wrap items-start gap-5">
+  <section class="min-w-0 flex-[3_1_520px] overflow-hidden rounded-[10px] border border-line bg-panel" aria-label={mode === "recurring" ? "Recurring" : "Transactions"}>
+    {#if listMode}
+      <div class="tabular flex flex-wrap gap-x-6 gap-y-1.5 border-b border-line bg-panel-2/50 px-5 py-3 text-sm">
+        <span>In <b>{formatMoney(totalIncome, { sign: "always", cents: true, bare: true })}</b></span>
+        <span>Out <b>{formatMoney(-totalExpenses, { cents: true, bare: true })}</b></span>
+        {#if transferCount > 0}<span class="text-subtle">{transferCount} transfer{transferCount === 1 ? "" : "s"} not counted</span>{/if}
+      </div>
+
+      {#if serverTotal === 0 && !connected && !hasActiveFilters && mode === "transactions"}
+        <div class="px-5 py-12 text-center">
+          <p class="font-display text-lg font-semibold">Nothing recorded this month</p>
+          <p class="mt-1 text-sm text-subtle">
+            <a href="/settings" class="font-semibold text-data underline">Connect a bank</a> to bring in transactions, or add them yourself.
+          </p>
+        </div>
+      {:else if serverTotal === 0 && connected && !synced}
+        <p class="px-5 py-12 text-center text-sm text-subtle">Bringing in your bank's transactions…</p>
+      {:else if transactions.length === 0}
+        <p class="px-5 py-12 text-center text-sm text-subtle">
+          {mode === "uncategorized" ? "Every transaction this month has a category." : hasActiveFilters ? "No transaction matches these filters." : hasSyncedData ? "No transactions this month." : "No transactions yet."}
+        </p>
+      {:else}
+        <div class="hidden grid-cols-[64px_minmax(0,1fr)_minmax(0,0.8fr)_120px] gap-4 px-5 py-2.5 text-[13px] text-subtle md:grid" aria-hidden="true">
+          {@render sortButton("date", "Date")}
+          {@render sortButton("name", "Description")}
+          <span class="font-medium">Category</span>
+          {@render sortButton("amount", "Amount", true)}
+        </div>
+        <ul>
+          {#each transactions as tx (tx.transactionId)}
+            {@const selected = modalTx?.transactionId === tx.transactionId}
+            {@const account = accountName(tx)}
+            <li class="border-t border-track first:border-t-0 md:first:border-t">
+              <button
+                type="button"
+                onclick={() => openEditModal(tx)}
+                aria-current={selected ? "true" : undefined}
+                class="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-0.5 px-5 py-2.5 text-left hover:bg-panel-2/60 md:grid-cols-[64px_minmax(0,1fr)_minmax(0,0.8fr)_120px] {selected ? 'bg-panel-2' : ''}"
+              >
+                <span class="hidden pt-0.5 text-sm whitespace-nowrap text-subtle md:block">{shortDate(tx.date)}</span>
+                <span class="min-w-0">
+                  <span class="block truncate font-medium">{tx.name}</span>
+                  <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-subtle md:hidden">
+                    <span class="shrink-0">{shortDate(tx.date)}</span>
+                    {#if needsCategory(tx)}
+                      <span class="rounded-full border border-signal-line bg-signal-soft px-2 font-semibold whitespace-nowrap text-signal-text">Needs a category</span>
+                    {:else}
+                      <span class="truncate {leftOut(tx) ? 'italic' : ''}">· {categoryText(tx)}</span>
+                    {/if}
+                  </span>
+                  {#if account || tx.pending}
+                    <span class="hidden truncate text-[13px] text-subtle md:block">{account}{tx.pending ? `${account ? " · " : ""}pending` : ""}</span>
+                  {/if}
+                </span>
+                <span class="hidden min-w-0 md:block">
+                  {#if needsCategory(tx)}
+                    <span class="inline-block rounded-full border border-signal-line bg-signal-soft px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap text-signal-text">Needs a category</span>
+                  {:else}
+                    <span class="block truncate text-sm {leftOut(tx) ? 'text-subtle italic' : ''}">{categoryText(tx)}</span>
+                  {/if}
+                </span>
+                <span class="tabular text-right font-medium whitespace-nowrap {leftOut(tx) ? 'text-subtle' : ''}">
+                  {formatFlowAmount(tx.amount, tx.flow, tx.isoCurrencyCode)}
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+        <div class="flex items-center justify-between border-t border-line px-5 py-3 text-sm text-subtle">
+          <span class="tabular">{firstShown}–{lastShown} of {serverTotal}</span>
+          <span class="flex gap-2">
+            <Button variant="outline" disabled={serverPage <= 1} onclick={() => onPageChange?.(serverPage - 1)}>Previous</Button>
+            <Button variant="outline" disabled={serverPage >= serverTotalPages} onclick={() => onPageChange?.(serverPage + 1)}>Next</Button>
+          </span>
+        </div>
+      {/if}
+    {:else}
+      <div class="border-b border-line bg-panel-2/50 px-5 py-3 text-sm text-subtle">
+        Payments that come back weekly, every two weeks, monthly or quarterly, found in your bank's transactions.
+      </div>
+      {#if !connected}
+        <p class="px-5 py-12 text-center text-sm text-subtle"><a href="/settings" class="font-semibold text-data underline">Connect a bank</a> to find recurring payments.</p>
+      {:else if !synced}
+        <p class="px-5 py-12 text-center text-sm text-subtle">Recurring payments show up after the first sync.</p>
+      {:else if recurringEntries.length === 0}
+        <p class="px-5 py-12 text-center text-sm text-subtle">No recurring payments found yet.</p>
+      {:else}
+        <div class="hidden grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_110px_110px_120px] gap-4 px-5 py-2.5 text-[13px] font-medium text-subtle md:grid" aria-hidden="true">
+          <span>Name</span><span>Category</span><span>How often</span><span>Last seen</span><span class="text-right">Usually</span>
+        </div>
+        <ul>
+          {#each pagedRecurringEntries as entry (entry.merchantKey)}
+            <li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 border-t border-track px-5 py-2.5 first:border-t-0 md:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_110px_110px_120px] md:first:border-t">
+              <span class="min-w-0">
+                <span class="block truncate font-medium">{entry.displayName}</span>
+                <span class="block text-[13px] text-subtle md:hidden"><span class="capitalize">{entry.cadence}</span> · {entry.occurrences} times · last {shortDate(entry.lastSeenDate)}</span>
+              </span>
+              <span class="col-start-1 row-start-2 truncate text-sm md:col-start-auto md:row-start-auto">{entry.resolvedCategory}</span>
+              <span class="hidden text-sm capitalize md:block">{entry.cadence} <span class="text-subtle">· {entry.occurrences}×</span></span>
+              <span class="hidden text-sm text-subtle md:block">{shortDate(entry.lastSeenDate)}</span>
+              <span class="tabular col-start-2 row-span-2 row-start-1 text-right font-medium md:col-start-auto md:row-span-1 md:row-start-auto">
+                {formatFlowAmount(entry.averageAmount, entry.flow)}
+              </span>
+            </li>
+          {/each}
+        </ul>
+        {#if recurringTotalPages > 1}
+          <div class="flex items-center justify-between border-t border-line px-5 py-3 text-sm text-subtle">
+            <span class="tabular">{(recurringPage - 1) * recurringPageSize + 1}–{Math.min(recurringPage * recurringPageSize, recurringEntries.length)} of {recurringEntries.length}</span>
+            <span class="flex gap-2">
+              <Button variant="outline" disabled={recurringPage <= 1} onclick={() => recurringPage--}>Previous</Button>
+              <Button variant="outline" disabled={recurringPage >= recurringTotalPages} onclick={() => recurringPage++}>Next</Button>
+            </span>
+          </div>
+        {/if}
+      {/if}
+    {/if}
+  </section>
+
+  {#if listMode && !isMobile}
+    <aside class="sticky top-4 hidden min-w-0 flex-[2_1_340px] md:block">
+      {#if modalTx}
+        <section class="flex flex-col gap-3.5 rounded-[10px] border-2 border-ink bg-panel p-5" aria-label="Edit {modalTx.name}">
+          {@render editPanel(modalTx)}
+        </section>
+      {:else}
+        <section class="rounded-[10px] border border-dashed border-control px-5 py-6 text-sm text-subtle">
+          Choose a transaction to change its category or type, or to leave it out of your totals.
+        </section>
+      {/if}
+    </aside>
+  {/if}
+</div>
+
+{#snippet editPanel(tx: TransactionItem)}
+  {@const account = accountName(tx)}
+  <div>
+    <div class="flex items-baseline justify-between gap-3">
+      <h2 class="min-w-0 font-display text-2xl leading-tight font-semibold break-words">{tx.name}</h2>
+      <span class="tabular font-display text-2xl font-semibold whitespace-nowrap">{formatFlowAmount(tx.amount, tx.flow, tx.isoCurrencyCode)}</span>
+    </div>
+    <p class="text-[13px] text-subtle">
+      {shortDate(tx.date)}{account ? ` · ${account}` : ""}{tx.merchantName && tx.merchantName !== tx.name ? ` · merchant “${tx.merchantName}”` : ""}{tx.pending ? " · pending" : ""}
+    </p>
+  </div>
+  {@render editFormBody()}
+  <div class="flex flex-wrap items-center justify-end gap-2.5">
+    <button type="button" onclick={() => openDeleteModal(tx)} class="mr-auto text-sm font-semibold text-signal-text hover:underline">Delete</button>
+    <button type="button" onclick={closeModal} class="h-11 px-4 font-semibold text-data hover:underline">Cancel</button>
+    <Button size="lg" onclick={saveEdit} disabled={editSaving}>{editSaving ? "Saving…" : applyToSimilar ? "Save for similar ones too" : "Save"}</Button>
+  </div>
+{/snippet}
 
 <!-- ── Shared form snippets ─────────────────────────────────────────────── -->
 
@@ -705,11 +723,11 @@
   <div class="space-y-4">
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div class="flex flex-col gap-1.5">
-        <Label class="text-sm text-slate-400">Date</Label>
+        <Label>Date</Label>
         <Popover.Root bind:open={datePickerOpen}>
-          <Popover.Trigger class="flex h-9 w-full items-center rounded-md border border-[#252a3a] bg-[#1c2030] px-3 py-2 text-sm text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5b8dee] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0f14]">
-            <CalendarIcon class="mr-2 h-4 w-4 shrink-0 text-slate-400" />
-            <span class={!createDate ? "text-slate-500" : ""}>{formatDateDisplay(createDate)}</span>
+          <Popover.Trigger class="flex h-11 w-full items-center rounded-md border border-control bg-panel px-3 text-[15px] text-ink">
+            <CalendarIcon class="mr-2 h-4 w-4 shrink-0 text-subtle" />
+            <span class={!createDate ? "text-subtle" : ""}>{formatDateDisplay(createDate)}</span>
           </Popover.Trigger>
           <Popover.Content align="start" class="w-auto p-0">
             <CalendarPicker type="single" bind:value={createDateValue} />
@@ -717,8 +735,8 @@
         </Popover.Root>
       </div>
       <div class="flex flex-col gap-1.5">
-        <Label class="text-sm text-slate-400">Type</Label>
-        <div class="h-9">
+        <Label>Type</Label>
+        <div class="h-11">
           <Select type="single" bind:value={createFlow} onValueChange={() => { createCategoryId = ""; createSubCategoryId = ""; createSelectedValue = ""; }}>
             <SelectTrigger class="w-full h-full">
               {createFlow === "expense" ? "Expense" : "Income"}
@@ -732,152 +750,85 @@
       </div>
     </div>
     <div class="flex flex-col gap-1.5">
-      <Label class="text-sm text-slate-400">Description</Label>
-      <Input class="h-9" placeholder="e.g. Coffee, Cash withdrawal…" bind:value={createName} />
+      <Label>Description</Label>
+      <Input class="h-11" placeholder="e.g. Coffee, Cash withdrawal…" bind:value={createName} />
     </div>
     <div class="flex flex-col gap-1.5">
-      <Label class="text-sm text-slate-400">Amount</Label>
-      <Input class="h-9" type="number" min="0" step="0.01" placeholder="0.00" bind:value={createAmount} />
+      <Label>Amount</Label>
+      <Input class="h-11" type="number" min="0" step="0.01" placeholder="0.00" bind:value={createAmount} />
     </div>
     <div class="flex flex-col gap-1.5">
-      <Label class="text-sm text-slate-400">Category</Label>
+      <Label>Category</Label>
       <CategorySelect
         categories={createFlowCategories}
         bind:value={createSelectedValue}
         placeholder="No category"
         onchange={handleCreateCategorySelect}
-        class="h-9"
+        class="h-11"
       />
-    </div>
-  </div>
-{/snippet}
-
-{#snippet filterFormBody()}
-  <div class="space-y-4">
-    <div class="flex flex-col gap-1.5">
-      <Label class="text-sm text-slate-400">Search</Label>
-      <Input class="h-9" placeholder="Name or merchant..." bind:value={draftSearch} />
-    </div>
-    <div class="grid grid-cols-2 gap-3">
-      <div class="flex flex-col gap-1.5">
-        <Label class="text-sm text-slate-400">Type</Label>
-        <div class="h-9">
-          <Select type="single" bind:value={draftFlow}>
-            <SelectTrigger class="w-full h-full">
-              {{ "": "All", income: "Income", expense: "Expense" }[draftFlow] ?? "All"}
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="" label="All" />
-              <SelectItem value="income" label="Income" />
-              <SelectItem value="expense" label="Expense" />
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <Label class="text-sm text-slate-400">Category</Label>
-        <div class="h-9">
-          <Select type="single" bind:value={draftCategoryId} onValueChange={() => (draftSubCategoryId = "")}>
-            <SelectTrigger class="w-full h-full">
-              {draftCategoryId ? (categories.find((c) => c.id === draftCategoryId)?.name ?? "All") : "All"}
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="" label="All" />
-              {#each categories as cat (cat.id)}
-                <SelectItem value={cat.id} label={cat.name} />
-              {/each}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-    </div>
-    {#if draftSubCategoryOptions.length > 0}
-      <div class="flex flex-col gap-1.5">
-        <Label class="text-sm text-slate-400">Sub-category</Label>
-        <div class="h-9">
-          <Select type="single" bind:value={draftSubCategoryId}>
-            <SelectTrigger class="w-full h-full">
-              {draftSubCategoryId ? (draftSubCategoryOptions.find((s) => s.id === draftSubCategoryId)?.name ?? "All") : "All"}
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="" label="All" />
-              {#each draftSubCategoryOptions as sub (sub.id)}
-                <SelectItem value={sub.id} label={sub.name} />
-              {/each}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-    {/if}
-    <div class="flex flex-col gap-1.5">
-      <Label class="text-sm text-slate-400">Income & expense totals</Label>
-      <div class="h-9">
-        <Select type="single" bind:value={draftCounted}>
-          <SelectTrigger class="w-full h-full">
-            {countedLabels[draftCounted] ?? countedLabels[""]}
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="" label={countedLabels[""]} />
-            <SelectItem value="true" label={countedLabels.true} />
-            <SelectItem value="false" label={countedLabels.false} />
-          </SelectContent>
-        </Select>
-      </div>
-      <p class="text-xs text-slate-500">
-        Left out: card payments, loan account entries, moves between your accounts, and anything marked internal.
-      </p>
-    </div>
-    <div class="grid grid-cols-2 gap-3">
-      <div class="flex flex-col gap-1.5">
-        <Label class="text-sm text-slate-400">Min amount ($)</Label>
-        <Input class="h-9" type="number" min="0" placeholder="0" bind:value={draftMinAmount} />
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <Label class="text-sm text-slate-400">Max amount ($)</Label>
-        <Input class="h-9" type="number" min="0" placeholder="No limit" bind:value={draftMaxAmount} />
-      </div>
     </div>
   </div>
 {/snippet}
 
 {#snippet editFormBody()}
-  <div class="space-y-4">
-    <div class="flex flex-col gap-1.5">
-      <Label class="text-sm text-slate-400">Type</Label>
-      <div class="h-10">
-        <Select type="single" bind:value={editFlow} onValueChange={() => { editCategoryId = ""; editSubCategoryId = ""; editSelectedValue = ""; }}>
-          <SelectTrigger class="w-full h-full">
-            {editFlow === "expense" ? "Expense" : "Income"}
-          </SelectTrigger>
+  <div>
+    <span class="mb-2 block text-sm font-medium" id="edit-cat-label">Category</span>
+    <div class="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="edit-cat-label">
+      {#each suggestedCategories as cat (cat.id)}
+        {@const on = editCategoryId === cat.id}
+        <button type="button" role="radio" aria-checked={on} onclick={() => pickCategory(cat.id)}
+          class="rounded-full px-3 py-2 text-sm {on ? 'bg-ink font-medium text-canvas' : 'border border-control hover:bg-panel-2'}">{cat.name}{on ? " ✓" : ""}</button>
+      {/each}
+      <button type="button" onclick={() => (showAllCategories = !showAllCategories)} aria-expanded={showAllCategories}
+        class="rounded-full border border-dashed border-control px-3 py-2 text-sm text-data hover:bg-panel-2">All categories…</button>
+    </div>
+    {#if showAllCategories}
+      <div class="mt-2.5">
+        <CategorySelect categories={editFlowCategories} bind:value={editSelectedValue} placeholder="Choose a category" onchange={handleCategorySelect} class="h-11" />
+      </div>
+    {/if}
+  </div>
+  <div class="flex flex-wrap gap-3">
+    {#if editSubCategories.length > 0}
+      <div class="flex min-w-0 flex-[1_1_140px] flex-col gap-1.5">
+        <Label>Sub-category</Label>
+        <Select type="single" value={editSubCategoryId} onValueChange={(v) => { editSubCategoryId = v; editSelectedValue = v || editCategoryId; }}>
+          <SelectTrigger class="!h-11 w-full border-control">{editSubCategories.find((sc) => sc.id === editSubCategoryId)?.name ?? "None"}</SelectTrigger>
           <SelectContent>
-            <SelectItem value="expense" label="Expense" />
-            <SelectItem value="income" label="Income" />
+            <SelectItem value="" label="None" />
+            {#each editSubCategories as sub (sub.id)}<SelectItem value={sub.id} label={sub.name} />{/each}
           </SelectContent>
         </Select>
       </div>
+    {/if}
+    <div class="flex min-w-0 flex-[1_1_140px] flex-col gap-1.5">
+      <span class="text-sm font-medium" id="edit-type-label">Type</span>
+      <div class="flex h-11 overflow-hidden rounded-md border border-control" role="radiogroup" aria-labelledby="edit-type-label">
+        {#each [{ v: "expense", l: "Expense" }, { v: "income", l: "Income" }] as opt (opt.v)}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={editFlow === opt.v}
+            onclick={() => { if (editFlow !== opt.v) { editFlow = opt.v as "income" | "expense"; editCategoryId = ""; editSubCategoryId = ""; editSelectedValue = ""; } }}
+            class="flex-1 {editFlow === opt.v ? 'bg-panel-2 font-semibold text-ink' : 'text-subtle hover:text-ink'}"
+          >{opt.l}</button>
+        {/each}
+      </div>
     </div>
-    <div class="flex flex-col gap-1.5">
-      <Label class="text-sm text-slate-400">Category</Label>
-      <CategorySelect
-        categories={editFlowCategories}
-        bind:value={editSelectedValue}
-        placeholder="Auto-detect"
-        onchange={handleCategorySelect}
-        class="h-10"
-      />
-    </div>
-    <div class="flex items-center gap-3">
-      <Checkbox bind:checked={editIsInternal} class="size-5 md:size-4 shrink-0" />
-      <span class="cursor-pointer text-sm text-slate-400 md:text-sm" onclick={() => (editIsInternal = !editIsInternal)}>
-        Mark as internal (exclude from home page summary)
-      </span>
-    </div>
-    <div class="flex items-center gap-3">
-      <Checkbox bind:checked={applyToSimilar} class="size-5 md:size-4 shrink-0" />
-      <span class="cursor-pointer text-sm text-slate-400" onclick={() => (applyToSimilar = !applyToSimilar)}>
-        Apply to all transactions from the same merchant
-      </span>
-    </div>
+  </div>
+  <label class="flex cursor-pointer items-center gap-2.5 text-sm">
+    <Checkbox bind:checked={editIsInternal} class="size-5 shrink-0" />
+    <span>Transfer between my accounts (left out of totals)</span>
+  </label>
+  <div class="rounded-lg border border-line bg-panel-2/50 p-3">
+    <label class="flex cursor-pointer items-center gap-2.5 font-semibold">
+      <Checkbox bind:checked={applyToSimilar} class="size-5 shrink-0" />
+      <span>Also change similar transactions</span>
+    </label>
+    <p class="mt-1.5 ml-[30px] text-[13px] text-subtle">
+      Others from this merchant, in any month.{#if similarOnPage.length > 0}
+        On this page: {similarOnPage.map((t) => shortDate(t.date)).join(", ")}{similarOnPage.some(needsCategory) ? `; ${similarOnPage.filter(needsCategory).length} without a category` : ""}.{/if}
+    </p>
   </div>
 {/snippet}
 
@@ -886,13 +837,13 @@
   <Drawer.Root bind:open={createModalOpen}>
     <Drawer.Content>
       <Drawer.Header class="text-left">
-        <Drawer.Title>Add Transaction</Drawer.Title>
+        <Drawer.Title>Add transaction</Drawer.Title>
         <Drawer.Description>Log a manual transaction not captured by your bank.</Drawer.Description>
       </Drawer.Header>
       <div class="overflow-y-auto px-4 pb-2">{@render createFormBody()}</div>
       <Drawer.Footer>
         <Button onclick={saveCreate} disabled={createSaving || !createName.trim() || !createDate || !createAmount}>
-          {createSaving ? "Saving…" : "Add Transaction"}
+          {createSaving ? "Saving…" : "Add transaction"}
         </Button>
         <Button variant="outline" onclick={() => (createModalOpen = false)}>Cancel</Button>
       </Drawer.Footer>
@@ -902,86 +853,30 @@
   <Dialog.Root bind:open={createModalOpen}>
     <Dialog.Content class="sm:max-w-md">
       <Dialog.Header>
-        <Dialog.Title>Add Transaction</Dialog.Title>
+        <Dialog.Title>Add transaction</Dialog.Title>
         <Dialog.Description>Log a manual transaction not captured by your bank.</Dialog.Description>
       </Dialog.Header>
       <div class="py-2">{@render createFormBody()}</div>
       <Dialog.Footer>
         <Button variant="outline" onclick={() => (createModalOpen = false)}>Cancel</Button>
         <Button onclick={saveCreate} disabled={createSaving || !createName.trim() || !createDate || !createAmount}>
-          {createSaving ? "Saving…" : "Add Transaction"}
+          {createSaving ? "Saving…" : "Add transaction"}
         </Button>
       </Dialog.Footer>
     </Dialog.Content>
   </Dialog.Root>
 {/if}
 
-<!-- ── Filter ──────────────────────────────────────────────────────────── -->
-{#if isMobile}
-  <Drawer.Root bind:open={filterModalOpen}>
-    <Drawer.Content>
-      <Drawer.Header class="text-left">
-        <Drawer.Title>Filter Transactions</Drawer.Title>
-        <Drawer.Description>Narrow down by type, category, or amount.</Drawer.Description>
-      </Drawer.Header>
-      <div class="overflow-y-auto px-4 pb-2">{@render filterFormBody()}</div>
-      <Drawer.Footer>
-        <Button onclick={applyFilters}>Apply</Button>
-        {#if hasActiveFilters}
-          <Button variant="ghost" class="text-slate-400" onclick={clearAndCloseFilters}>Clear all</Button>
-        {/if}
-        <Button variant="outline" onclick={() => (filterModalOpen = false)}>Cancel</Button>
-      </Drawer.Footer>
-    </Drawer.Content>
-  </Drawer.Root>
-{:else}
-  <Dialog.Root bind:open={filterModalOpen}>
-    <Dialog.Content class="sm:max-w-md">
-      <Dialog.Header>
-        <Dialog.Title>Filter Transactions</Dialog.Title>
-        <Dialog.Description>Narrow down transactions by type, category, or amount.</Dialog.Description>
-      </Dialog.Header>
-      <div class="py-2">{@render filterFormBody()}</div>
-      <Dialog.Footer class="gap-2 sm:gap-0">
-        {#if hasActiveFilters}
-          <Button variant="ghost" class="mr-auto text-slate-400" onclick={clearAndCloseFilters}>Clear all</Button>
-        {/if}
-        <Button variant="outline" onclick={() => (filterModalOpen = false)}>Cancel</Button>
-        <Button onclick={applyFilters}>Apply</Button>
-      </Dialog.Footer>
-    </Dialog.Content>
-  </Dialog.Root>
-{/if}
-
-<!-- ── Edit Transaction ────────────────────────────────────────────────── -->
+<!-- ── Edit Transaction (phone; on larger screens it's the side panel) ──── -->
 {#if isMobile}
   <Drawer.Root open={modalMode === "edit" && modalTx !== null} onOpenChange={(v) => { if (!v) closeModal(); }}>
     <Drawer.Content>
-      <Drawer.Header class="text-left">
-        <Drawer.Title>Edit Transaction</Drawer.Title>
-        <Drawer.Description class="truncate">{modalTx?.name ?? ""}</Drawer.Description>
-      </Drawer.Header>
-      <div class="overflow-y-auto px-4 pb-2">{@render editFormBody()}</div>
-      <Drawer.Footer>
-        <Button onclick={saveEdit} disabled={editSaving}>{editSaving ? "Saving…" : "Save changes"}</Button>
-        <Button variant="outline" onclick={closeModal}>Cancel</Button>
-      </Drawer.Footer>
+      <Drawer.Title class="sr-only">Edit {modalTx?.name ?? "transaction"}</Drawer.Title>
+      <div class="overflow-y-auto px-4 pt-3 pb-6">
+        {#if modalTx}{@render editPanel(modalTx)}{/if}
+      </div>
     </Drawer.Content>
   </Drawer.Root>
-{:else}
-  <Dialog.Root open={modalMode === "edit" && modalTx !== null} onOpenChange={(v) => { if (!v) closeModal(); }}>
-    <Dialog.Content>
-      <Dialog.Header>
-        <Dialog.Title>Edit Transaction</Dialog.Title>
-        <Dialog.Description class="truncate">{modalTx?.name ?? ""}</Dialog.Description>
-      </Dialog.Header>
-      <div class="py-2">{@render editFormBody()}</div>
-      <Dialog.Footer>
-        <Button variant="outline" onclick={closeModal}>Cancel</Button>
-        <Button onclick={saveEdit} disabled={editSaving}>{editSaving ? "Saving…" : "Save changes"}</Button>
-      </Dialog.Footer>
-    </Dialog.Content>
-  </Dialog.Root>
 {/if}
 
 <!-- ── Delete Transaction ──────────────────────────────────────────────── -->

@@ -1,22 +1,25 @@
 import type { PageServerLoad } from "./$types";
 import { httpGetTransactions, httpGetTransactionSummaries } from "$lib/requests/transactions";
 import { httpGetBudgetPlans } from "$lib/requests/budget";
+import { httpGetNetWorth } from "$lib/requests/netWorth";
 import { getMonthKey, getPreviousMonthKey } from "$lib/utils/date";
 
 export const load: PageServerLoad = async ({ locals, url }) => {
   const accessToken = locals.auth.accessToken;
   const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
 
-  const month = url.searchParams.get("month") || getMonthKey(new Date());
-  const page = Math.max(1, parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
+  const requested = url.searchParams.get("month") ?? "";
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(requested) ? requested : getMonthKey(new Date());
   const previousMonth = getPreviousMonthKey(month);
 
-  const transactionsParams = new URLSearchParams({ month, page: String(page), pageSize: "12" });
+  // The latest few, for "Recent"; the full list is on /transactions.
+  const transactionsParams = new URLSearchParams({ month, page: "1", pageSize: "7" });
 
-  const [pagedTransactions, budgetPlans, summaries] = await Promise.all([
+  const [pagedTransactions, budgetPlans, summaries, netWorth] = await Promise.all([
     httpGetTransactions(transactionsParams, headers),
     httpGetBudgetPlans(headers),
     httpGetTransactionSummaries(month, previousMonth, headers),
+    httpGetNetWorth("year", headers),
   ]);
 
   return {
@@ -24,7 +27,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     currentMonthSummary: summaries?.current ?? null,
     previousMonthSummary: summaries?.previous ?? null,
     txMonth: month,
-    txPage: page,
     budgetPlans: Array.isArray(budgetPlans) ? budgetPlans : [],
+    netWorth,
   };
 };

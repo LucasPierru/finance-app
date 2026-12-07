@@ -19,7 +19,7 @@
   {type}
   bind:value
   class={cn(
-    "flex h-9 w-full rounded-lg border border-[#252a3a] bg-[#1c2030] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5b8dee] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0f14] disabled:cursor-not-allowed disabled:opacity-50",
+    "flex h-11 w-full rounded-md border border-control bg-panel px-3 py-2 text-base text-ink placeholder:text-subtle/70 focus-visible:border-data focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-data disabled:cursor-not-allowed disabled:opacity-50",
     className,
   )}
   {...restProps}

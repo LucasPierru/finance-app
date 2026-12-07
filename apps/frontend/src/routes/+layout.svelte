@@ -6,14 +6,11 @@
   import { get } from "svelte/store";
   import type { Snippet } from "svelte";
   import "../app.css";
-  import AppSidebar from "$lib/components/AppSidebar.svelte";
-  import BottomNavigationBar from "$lib/components/BottomNavigationBar.svelte";
-  import FloatingActionButton from "$lib/components/FloatingActionButton.svelte";
+  import AppSidebar from "$lib/components/shell/AppSidebar.svelte";
+  import MobileTabBar from "$lib/components/shell/MobileTabBar.svelte";
   import { initializeAuth } from "$lib/stores/auth";
   import { initializeTheme } from "$lib/stores/theme";
-  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "$lib/utils/finance-view";
   import { bankState as bankingStore, bankLoading, syncBankData } from "$lib/stores/banking";
-  import { createTransactionRequest } from "$lib/stores/ui";
   import { hydrateFinanceState } from "$lib/stores/finance";
   import PullToRefresh from "$lib/components/PullToRefresh.svelte";
   import Notices from "$lib/components/Notices.svelte";
@@ -21,12 +18,10 @@
   const SYNC_THROTTLE_MS = 60 * 60 * 1000;
 
   let { children }: { children: Snippet } = $props();
-  const financeState = $derived(page.data.initialFinanceState ?? emptyFinanceState);
-  const bankState = $derived(page.data.initialBankState ?? emptyBankState);
-  const financeView = $derived(getEffectiveFinanceView(financeState, bankState, page.data.allCategories ?? []));
-
   const currentPathname = $derived(String(page.url.pathname));
   const isAuthRoute = $derived(currentPathname === "/login" || currentPathname === "/register");
+  // Pages without the app's navigation: sign-in, sign-up and the first-run setup.
+  const isFullScreen = $derived(isAuthRoute || currentPathname === "/welcome");
 
   // Load the saved income, expenses and settings into the stores every time the server sends them
   // (first load, and after each invalidation), on every page.
@@ -39,9 +34,6 @@
     hydrateFinanceState(state);
   });
 
-  const activeMobileInnerNav = $derived(
-    page.url.searchParams.get("view") === "recurring" ? "recurring" : "transactions"
-  );
 
   function shouldSync(lastSyncAt: string | null): boolean {
     const lastSync = lastSyncAt ? new Date(lastSyncAt).getTime() : 0;
@@ -80,32 +72,23 @@
 
 <!-- Indeterminate progress bar while any bank sync is in progress -->
 {#if $bankLoading}
-  <div class="fixed top-0 left-0 right-0 z-[60] h-0.5 overflow-hidden bg-primary/15" aria-hidden="true">
-    <div class="h-full bg-primary animate-progress-bar"></div>
+  <div class="fixed top-0 left-0 right-0 z-[60] h-0.5 overflow-hidden bg-data-soft" aria-hidden="true">
+    <div class="h-full bg-data animate-progress-bar"></div>
   </div>
 {/if}
 
 <Notices />
 
-<div class="h-screen overflow-hidden bg-wf-bg text-wf-text font-sans">
-  {#if isAuthRoute}
+<div class="h-screen overflow-hidden bg-canvas font-sans text-ink">
+  {#if isFullScreen}
     <main class="h-full w-full overflow-y-auto">{@render children?.()}</main>
   {:else}
     <div class="flex h-full">
-      <AppSidebar monthlySurplus={financeView.monthlySurplus} />
-      <BottomNavigationBar />
-      <!-- Floating + button: must live here, outside overflow-y-auto, so position:fixed works on mobile -->
-      {#if currentPathname === "/transactions" && activeMobileInnerNav === "transactions"}
-        <FloatingActionButton
-          onclick={() => createTransactionRequest.update((n) => n + 1)}
-          ariaLabel="Add transaction"
-        />
-      {:else if currentPathname === "/budget"}
-        <FloatingActionButton href="/budget/new" ariaLabel="Create budget" />
-      {/if}
+      <AppSidebar />
+      <MobileTabBar />
       <div class="w-full overflow-y-auto md:flex-1 md:overflow-x-hidden">
         <main
-          class="mx-auto w-full max-w-7xl px-4 py-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 md:py-8 md:pb-8 lg:px-8"
+          class="w-full px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-[clamp(16px,3vw,40px)] md:py-7 md:pb-10"
         >
           <PullToRefresh onRefresh={syncBankData} disabled={!$bankingStore.connected}>
             {@render children?.()}

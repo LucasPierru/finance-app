@@ -34,3 +34,6 @@ export const httpPostAuthRegister = (profile: RegisterProfile): Promise<void> =>
 export async function httpPostAuthLogout(): Promise<void> {
   await api.post('/v1/auth/logout').catch(() => undefined);
 }
+
+export const httpPutOnboarding = (finished: boolean): Promise<void> =>
+  api.put('/v1/user/onboarding', { finished });

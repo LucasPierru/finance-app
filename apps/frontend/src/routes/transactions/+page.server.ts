@@ -24,6 +24,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   const sortDir = url.searchParams.get("sortDir") ?? "";
 
   const txParams = new URLSearchParams({ month, page: String(page), pageSize: "20" });
+  // "Needs a category" tab: counted transactions without one.
+  if (url.searchParams.get("view") === "uncategorized") txParams.set("uncategorized", "true");
   if (flow) txParams.set("flow", flow);
   if (search) txParams.set("search", search);
   if (minAmount) txParams.set("minAmount", minAmount);

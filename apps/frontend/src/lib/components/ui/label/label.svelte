@@ -7,6 +7,6 @@
   let { class: className = "", children, ...restProps }: HTMLLabelAttributes & { class?: string } = $props();
 </script>
 
-<label class={cn("text-xs font-semibold uppercase tracking-wider text-slate-500", className)} {...restProps}>
+<label class={cn("text-sm font-medium text-ink", className)} {...restProps}>
   {@render children?.()}
 </label>

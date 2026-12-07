@@ -39,6 +39,7 @@ pub fn parse_filters(query: &HashMap<String, String>) -> TransactionFilters {
             Some("false") => Some(false),
             _ => None,
         },
+        uncategorized: get("uncategorized") == Some("true"),
         sort_by: match get("sortBy") {
             Some("date") => Some(SortBy::Date),
             Some("name") => Some(SortBy::Name),

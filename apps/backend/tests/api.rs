@@ -351,6 +351,124 @@ async fn registering_fills_in_a_profile_that_is_still_empty() {
 }
 
 #[tokio::test]
+async fn onboarding_is_offered_until_finished() {
+    let Some(api) = Api::new().await else { return };
+    let token = api.sign_in(&new_email()).await;
+    let finished = |me: Value| me["user"]["onboardingFinished"].clone();
+    assert_eq!(finished(api.get("/v1/auth/me", &token).await), json!(false));
+
+    for value in [true, false, true] {
+        api.call(
+            "PUT",
+            "/v1/user/onboarding",
+            Some(&token),
+            Some(json!({ "finished": value })),
+        )
+        .await
+        .expect(204);
+        assert_eq!(finished(api.get("/v1/auth/me", &token).await), json!(value));
+    }
+}
+
+#[tokio::test]
+async fn manual_assets_and_debts_count_in_net_worth() {
+    let Some(api) = Api::new().await else { return };
+    let token = api.sign_in(&new_email()).await;
+    let other = api.sign_in(&new_email()).await;
+
+    let empty = api.get("/v1/net-worth", &token).await;
+    assert_eq!(empty["total"], json!(0.0));
+    assert_eq!(empty["history"], json!([]));
+
+    let car = api
+        .call(
+            "POST",
+            "/v1/assets",
+            Some(&token),
+            Some(json!({ "name": "Car", "value": 12000, "valueDate": "2026-01-15" })),
+        )
+        .await;
+    car.expect(201);
+    let car_id = car.body["id"].as_str().unwrap().to_string();
+    api.call(
+        "POST",
+        "/v1/assets",
+        Some(&token),
+        Some(json!({ "name": "Student loan", "isDebt": true, "value": "4500.50" })),
+    )
+    .await
+    .expect(201);
+    api.call(
+        "POST",
+        "/v1/assets",
+        Some(&token),
+        Some(json!({ "name": "", "value": 1 })),
+    )
+    .await
+    .expect(400);
+    api.call(
+        "POST",
+        "/v1/assets",
+        Some(&token),
+        Some(json!({ "name": "Boat", "value": -5 })),
+    )
+    .await
+    .expect(400);
+
+    let worth = api.get("/v1/net-worth?range=all", &token).await;
+    assert_eq!(worth["assets"], json!(12000.0));
+    assert_eq!(worth["debts"], json!(4500.5));
+    assert_eq!(worth["total"], json!(7499.5));
+    let history = worth["history"].as_array().unwrap();
+    assert_eq!(
+        history[0]["date"], "2026-01-15",
+        "starts at the first value"
+    );
+    assert_eq!(
+        history[0]["total"],
+        json!(12000.0),
+        "the loan counts from today"
+    );
+    assert_eq!(history.last().unwrap()["total"], json!(7499.5));
+    api.call("GET", "/v1/net-worth?range=week", Some(&token), None)
+        .await
+        .expect(400);
+
+    // Someone else can't see, change or delete it.
+    assert_eq!(api.get("/v1/assets", &other).await, json!([]));
+    let path = format!("/v1/assets/{car_id}");
+    api.call(
+        "PUT",
+        &path,
+        Some(&other),
+        Some(json!({ "name": "Mine", "value": 1 })),
+    )
+    .await
+    .expect(404);
+    api.call("DELETE", &path, Some(&other), None)
+        .await
+        .expect(404);
+
+    let updated = api
+        .call(
+            "PUT",
+            &path,
+            Some(&token),
+            Some(json!({ "name": "Car", "value": 11000, "valueDate": "2026-06-01" })),
+        )
+        .await;
+    updated.expect(200);
+    assert_eq!(updated.body["value"], json!(11000.0));
+    api.call("DELETE", &path, Some(&token), None)
+        .await
+        .expect(204);
+    assert_eq!(
+        api.get("/v1/net-worth", &token).await["total"],
+        json!(-4500.5)
+    );
+}
+
+#[tokio::test]
 async fn code_endpoints_share_a_rate_limit() {
     let Some(api) = Api::new().await else { return };
     for _ in 0..5 {
@@ -897,6 +1015,15 @@ async fn transactions_list_summary_and_edits() {
         "the card payment counts as a transfer"
     );
     assert_eq!(summary["expenseTransactionCount"], 2);
+    assert_eq!(
+        summary["uncategorizedCount"], 1,
+        "the paycheck; the card payment is a transfer"
+    );
+    let page = api
+        .get("/v1/transactions?month=2026-11&uncategorized=true", &token)
+        .await;
+    assert_eq!(page["transactions"][0]["name"], "Paycheck");
+    assert_eq!(page["total"], 1);
     assert_eq!(
         summary["categoryBreakdown"],
         json!([{ "category": "Food", "totalAmount": 10.5 }])

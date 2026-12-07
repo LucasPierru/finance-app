@@ -99,6 +99,7 @@ function toAuthUser(user: BackendAuthUser): AuthUser {
     email: user.email,
     name: user.name ?? "",
     dateOfBirth: user.birthDate,
+    onboardingFinished: user.onboardingFinished,
   };
 }
 

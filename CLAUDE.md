@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Monorepo with three packages:
 
-- `apps/frontend` — SvelteKit 2 / Svelte 5 app (Vite, Tailwind CSS 4, shadcn-svelte/bits-ui, chart.js)
+- `apps/frontend` — SvelteKit 2 / Svelte 5 app (Vite, Tailwind CSS 4, shadcn-svelte/bits-ui; charts are hand-drawn SVG)
 - `apps/backend` — Rust API (axum, sqlx/PostgreSQL, JWT auth, Plaid over REST, lettre for email)
 - `packages/shared-types` — TypeScript API types **generated from the Rust backend**, consumed from source by the frontend
 
@@ -74,7 +74,9 @@ Route-specific request helpers in `$lib/requests/{auth,budget,finance,plaid,tran
 
 **Errors shown to the user**: call `notify(message)` from `$lib/stores/notifications` (rendered by `Notices.svelte` in the root layout) instead of only logging to the console.
 
-**UI components**: shadcn-svelte primitives in `$lib/components/ui/`; feature components directly in `$lib/components/`.
+**UI components**: shadcn-svelte primitives in `$lib/components/ui/`; feature components directly in `$lib/components/`. The app shell (sidebar, phone tab bar, nav items) is in `$lib/components/shell/`.
+
+**Design system (redesign, direction A "Ice and ink")**: colours are tokens in `src/app.css` with two themes, Day and Night (`data-theme`, chosen in Settings or following the device, see `$lib/stores/theme.ts`). Use the semantic classes (`bg-canvas`, `bg-panel`, `text-ink`, `text-subtle`, `border-line`, `bg-data`, `bg-signal`/`text-signal-text`), never hard-coded colours. Pink (`signal`) only marks what needs attention (over budget, a bank error). Amounts are ink with a sign, not red/green: format them with `$lib/utils/money.ts`. Fonts: Space Grotesk (`font-display`) for titles and key figures, Inter for text. Page headings with a month use `shell/MonthHeader.svelte`; charts are SVG components (`overview/PaceChart`, `projection/ProjectionChart`) with HTML labels, not a chart library.
 
 ## Shared types
 

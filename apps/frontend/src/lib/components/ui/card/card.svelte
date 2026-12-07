@@ -6,6 +6,6 @@
   let { class: className = "", children } = $props<{ class?: string; children?: any }>();
 </script>
 
-<div class={cn("rounded-xl border border-[#252a3a] bg-[#13161e] text-slate-100 shadow-sm", className)}>
+<div class={cn("rounded-[10px] border border-line bg-panel text-ink", className)}>
   {@render children?.()}
 </div>

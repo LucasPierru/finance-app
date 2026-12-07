@@ -130,6 +130,79 @@ pub enum SortDir {
     Desc,
 }
 
+// ── Net worth ─────────────────────────────────────────────────────────────────
+
+/// A bank account's part of net worth.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct NetWorthAccount {
+    pub account_id: String,
+    pub name: String,
+    pub institution_name: Option<String>,
+    pub mask: Option<String>,
+    /// Plaid's type: depository, investment, credit, loan...
+    #[serde(rename = "type")]
+    #[ts(rename = "type")]
+    pub kind: String,
+    pub subtype: Option<String>,
+    pub balance: f64,
+    /// Credit cards and loans are subtracted.
+    pub is_debt: bool,
+    pub iso_currency_code: Option<String>,
+    /// When its bank last synced (ISO 8601).
+    pub synced_at: Option<String>,
+}
+
+/// Something the bank connection doesn't cover, with its value on a date (FIN-FR-52).
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualAsset {
+    pub id: String,
+    pub name: String,
+    pub is_debt: bool,
+    pub value: f64,
+    /// `YYYY-MM-DD`
+    pub value_date: String,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualAssetBody {
+    pub name: String,
+    #[serde(default)]
+    pub is_debt: bool,
+    /// Checked by the service: a finite amount of 0 or more.
+    #[serde(default, deserialize_with = "number_or_string")]
+    #[ts(type = "number")]
+    pub value: Option<f64>,
+    /// `YYYY-MM-DD`; today when left out.
+    #[ts(optional)]
+    pub value_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct NetWorthPoint {
+    /// `YYYY-MM-DD`
+    pub date: String,
+    pub assets: f64,
+    pub debts: f64,
+    pub total: f64,
+}
+
+/// `GET /v1/net-worth?range=month|year|all` (FIN-FR-50, FIN-FR-51).
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct NetWorth {
+    pub total: f64,
+    pub assets: f64,
+    pub debts: f64,
+    pub accounts: Vec<NetWorthAccount>,
+    pub manual: Vec<ManualAsset>,
+    /// One point a day over the range, from the first day with any data.
+    pub history: Vec<NetWorthPoint>,
+}
+
 // ── Users and auth ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -139,6 +212,15 @@ pub struct User {
     pub email: String,
     pub name: Option<String>,
     pub birth_date: Option<String>,
+    /// The user finished or dismissed the first-run setup (FIN-FR-65).
+    pub onboarding_finished: bool,
+}
+
+/// `PUT /v1/user/onboarding`: finish (or reopen) the first-run setup.
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateOnboardingBody {
+    pub finished: bool,
 }
 
 /// The user shape the frontend works with (derived from `User`).
@@ -149,6 +231,7 @@ pub struct AuthUser {
     pub email: String,
     pub name: String,
     pub date_of_birth: Option<String>,
+    pub onboarding_finished: bool,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -569,6 +652,10 @@ pub struct TransactionFilters {
     /// left out (transfers and transactions marked internal).
     #[ts(optional)]
     pub counted: Option<bool>,
+    /// Only counted transactions without a category ("Needs a category").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(type = "boolean | undefined")]
+    pub uncategorized: bool,
     #[ts(optional)]
     pub sort_by: Option<SortBy>,
     #[ts(optional)]
@@ -607,6 +694,9 @@ pub struct TransactionSummary {
     pub transfer_count: i64,
     #[ts(type = "number")]
     pub expense_transaction_count: i64,
+    /// Counted transactions (not transfers or internal) without a category.
+    #[ts(type = "number")]
+    pub uncategorized_count: i64,
     pub category_breakdown: Vec<CategoryTotal>,
     pub sub_category_breakdown: Vec<SubCategoryTotal>,
     pub daily_expense_breakdown: Vec<DailyTotal>,
@@ -779,6 +869,7 @@ pub fn typescript_bindings() -> String {
         SortBy,
         SortDir,
         User,
+        UpdateOnboardingBody,
         AuthUser,
         AuthTokens,
         RegisterProfile,
@@ -822,6 +913,11 @@ pub fn typescript_bindings() -> String {
         BudgetPlan,
         BudgetPlanItemInput,
         CreateBudgetPlanBody,
+        NetWorthAccount,
+        ManualAsset,
+        ManualAssetBody,
+        NetWorthPoint,
+        NetWorth,
     );
 
     out.push_str("export type UpdateBudgetBody = CreateBudgetBody;\n\n");

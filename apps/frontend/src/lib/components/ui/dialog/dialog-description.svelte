@@ -8,6 +8,6 @@
 <DialogPrimitive.Description
   bind:ref
   data-slot="dialog-description"
-  class={cn("text-sm text-slate-400", className)}
+  class={cn("text-sm text-subtle", className)}
   {...restProps}
 />

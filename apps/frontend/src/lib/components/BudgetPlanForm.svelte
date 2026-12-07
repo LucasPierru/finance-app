@@ -219,19 +219,19 @@
 <div class="space-y-5">
   <!-- Budget name -->
   <div class="space-y-1.5">
-    <label for="plan-name" class="text-sm font-medium text-slate-300">Budget name</label>
-    <Input id="plan-name" bind:value={planName} placeholder="e.g. Monthly Budget" />
+    <label for="plan-name" class="text-sm font-medium text-ink">Plan name</label>
+    <Input id="plan-name" bind:value={planName} placeholder="e.g. Monthly 2026" />
   </div>
 
   <!-- Income items -->
   <div class="space-y-2">
     <div class="flex items-center gap-2">
-      <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-      <p class="text-sm font-medium text-slate-300">Income</p>
+      <span class="h-1.5 w-1.5 rounded-full bg-data"></span>
+      <p class="text-sm font-medium text-ink">Income</p>
     </div>
 
     {#each incomeItems as item (item.key)}
-      <div class="rounded-lg border border-[#252a3a] p-2.5 space-y-2 md:border-0 md:p-0 md:space-y-0 md:flex md:items-center md:gap-2">
+      <div class="rounded-lg border border-line p-2.5 space-y-2 md:border-0 md:p-0 md:space-y-0 md:flex md:items-center md:gap-2">
         <CategorySelect
           categories={incomeCategories}
           bind:value={item.selectValue}
@@ -256,8 +256,8 @@
           <Button
             onclick={() => removeItem(item.key)}
             variant="ghost"
-            size="icon-sm"
-            class="shrink-0 text-rose-500 hover:text-rose-300 hover:bg-rose-950/40"
+            size="icon"
+            class="shrink-0 text-signal-text hover:text-signal-text hover:bg-signal-soft"
             aria-label="Remove item"
           >
             <Trash2 class="h-3.5 w-3.5" />
@@ -269,8 +269,7 @@
     <Button
       onclick={() => addItem("income")}
       variant="ghost"
-      size="sm"
-      class="text-emerald-500 hover:text-emerald-300 hover:bg-emerald-950/30 px-2"
+      class="text-ink hover:text-ink hover:bg-panel-2 px-3"
     >
       <Plus class="h-4 w-4" />
       Add income
@@ -278,17 +277,17 @@
   </div>
 
   <!-- Divider -->
-  <div class="border-t border-[#252a3a]"></div>
+  <div class="border-t border-line"></div>
 
   <!-- Expense items -->
   <div class="space-y-2">
     <div class="flex items-center gap-2">
-      <span class="h-1.5 w-1.5 rounded-full bg-rose-400"></span>
-      <p class="text-sm font-medium text-slate-300">Expenses</p>
+      <span class="h-1.5 w-1.5 rounded-full bg-signal"></span>
+      <p class="text-sm font-medium text-ink">Expenses</p>
     </div>
 
     {#each expenseItems as item (item.key)}
-      <div class="rounded-lg border border-[#252a3a] p-2.5 space-y-2 md:border-0 md:p-0 md:space-y-0 md:flex md:items-center md:gap-2">
+      <div class="rounded-lg border border-line p-2.5 space-y-2 md:border-0 md:p-0 md:space-y-0 md:flex md:items-center md:gap-2">
         <CategorySelect
           categories={expenseCategories}
           bind:value={item.selectValue}
@@ -313,8 +312,8 @@
           <Button
             onclick={() => removeItem(item.key)}
             variant="ghost"
-            size="icon-sm"
-            class="shrink-0 text-rose-500 hover:text-rose-300 hover:bg-rose-950/40"
+            size="icon"
+            class="shrink-0 text-signal-text hover:text-signal-text hover:bg-signal-soft"
             aria-label="Remove item"
           >
             <Trash2 class="h-3.5 w-3.5" />
@@ -326,58 +325,57 @@
     <Button
       onclick={() => addItem("expense")}
       variant="ghost"
-      size="sm"
-      class="text-slate-400 hover:text-slate-200 px-2"
+      class="text-subtle hover:text-ink px-3"
     >
       <Plus class="h-4 w-4" />
       Add expense
     </Button>
   </div>
 
-  <div class="border-t border-[#252a3a]"></div>
+  <div class="border-t border-line"></div>
 
   <!-- Buffer funds -->
   <div class="space-y-2">
     <div>
       <div class="flex items-center gap-2">
-        <span class="h-1.5 w-1.5 rounded-full bg-sky-400"></span>
-        <p class="text-sm font-medium text-slate-300">Buffer funds</p>
+        <span class="h-1.5 w-1.5 rounded-full bg-data"></span>
+        <p class="text-sm font-medium text-ink">Buffer funds</p>
       </div>
-      <p class="mt-0.5 text-xs text-slate-500">
+      <p class="mt-0.5 text-xs text-subtle">
         A small cushion for things that can't wait, like replacing a broken chair. You add to it every month until it's full.
       </p>
     </div>
 
     {#each bufferItems as item (item.key)}
-      <div class="rounded-lg border border-[#252a3a] p-2.5 space-y-2">
+      <div class="rounded-lg border border-line p-2.5 space-y-2">
         <div class="flex items-center gap-2">
           <Input bind:value={item.name} placeholder="Name, e.g. Small repairs" class="flex-1 min-w-0" aria-label="Fund name" />
           <Button
             onclick={() => removeItem(item.key)}
             variant="ghost"
-            size="icon-sm"
-            class="shrink-0 text-rose-500 hover:text-rose-300 hover:bg-rose-950/40"
+            size="icon"
+            class="shrink-0 text-signal-text hover:text-signal-text hover:bg-signal-soft"
             aria-label="Remove fund"
           >
             <Trash2 class="h-3.5 w-3.5" />
           </Button>
         </div>
         <div class="grid grid-cols-3 gap-2">
-          <label class="space-y-1 text-xs text-slate-500">
+          <label class="space-y-1 text-xs text-subtle">
             Target
             <Input bind:value={item.target} type="number" min="0" placeholder="500" />
           </label>
-          <label class="space-y-1 text-xs text-slate-500">
+          <label class="space-y-1 text-xs text-subtle">
             Saved so far
             <Input bind:value={item.saved} type="number" min="0" placeholder="0" />
           </label>
-          <label class="space-y-1 text-xs text-slate-500">
+          <label class="space-y-1 text-xs text-subtle">
             Add each month
             <Input bind:value={item.amount} type="number" min="0" placeholder="50" />
           </label>
         </div>
         {#if positive(item.target) > 0 && positive(item.saved) >= positive(item.target)}
-          <p class="text-xs text-emerald-400">Full: nothing to add this month.</p>
+          <p class="text-xs text-ink">Full: nothing to add this month.</p>
         {/if}
       </div>
     {/each}
@@ -385,59 +383,58 @@
     <Button
       onclick={() => addItem("expense", "buffer")}
       variant="ghost"
-      size="sm"
-      class="text-sky-400 hover:text-sky-300 hover:bg-sky-950/30 px-2"
+      class="text-data hover:text-ink hover:bg-panel-2 px-3"
     >
       <Plus class="h-4 w-4" />
       Add buffer fund
     </Button>
   </div>
 
-  <div class="border-t border-[#252a3a]"></div>
+  <div class="border-t border-line"></div>
 
   <!-- Savings goals -->
   <div class="space-y-2">
     <div>
       <div class="flex items-center gap-2">
-        <span class="h-1.5 w-1.5 rounded-full bg-violet-400"></span>
-        <p class="text-sm font-medium text-slate-300">Savings goals</p>
+        <span class="h-1.5 w-1.5 rounded-full bg-data"></span>
+        <p class="text-sm font-medium text-ink">Savings goals</p>
       </div>
-      <p class="mt-0.5 text-xs text-slate-500">
+      <p class="mt-0.5 text-xs text-subtle">
         Something you plan to buy in a few months. The app works out how much to put aside each month.
       </p>
     </div>
 
     {#each goalItems as item (item.key)}
       {@const perMonth = draftSetAside(item)}
-      <div class="rounded-lg border border-[#252a3a] p-2.5 space-y-2">
+      <div class="rounded-lg border border-line p-2.5 space-y-2">
         <div class="flex items-center gap-2">
           <Input bind:value={item.name} placeholder="Name, e.g. MacBook Pro" class="flex-1 min-w-0" aria-label="Goal name" />
           <Button
             onclick={() => removeItem(item.key)}
             variant="ghost"
-            size="icon-sm"
-            class="shrink-0 text-rose-500 hover:text-rose-300 hover:bg-rose-950/40"
+            size="icon"
+            class="shrink-0 text-signal-text hover:text-signal-text hover:bg-signal-soft"
             aria-label="Remove goal"
           >
             <Trash2 class="h-3.5 w-3.5" />
           </Button>
         </div>
         <div class="grid grid-cols-3 gap-2">
-          <label class="space-y-1 text-xs text-slate-500">
+          <label class="space-y-1 text-xs text-subtle">
             Price
             <Input bind:value={item.target} type="number" min="0" placeholder="2400" />
           </label>
-          <label class="space-y-1 text-xs text-slate-500">
+          <label class="space-y-1 text-xs text-subtle">
             Saved so far
             <Input bind:value={item.saved} type="number" min="0" placeholder="0" />
           </label>
-          <label class="space-y-1 text-xs text-slate-500">
+          <label class="space-y-1 text-xs text-subtle">
             Buy in
             <Input bind:value={item.targetMonth} type="month" />
           </label>
         </div>
         {#if positive(item.target) > 0 && item.targetMonth}
-          <p class="text-xs {perMonth > 0 ? 'text-violet-300' : 'text-emerald-400'}">
+          <p class="text-xs {perMonth > 0 ? 'text-data' : 'text-ink'}">
             {perMonth > 0 ? `Put aside ${formatCurrency(perMonth)} / mo` : "Fully saved"}
           </p>
         {/if}
@@ -447,8 +444,7 @@
     <Button
       onclick={() => addItem("expense", "goal")}
       variant="ghost"
-      size="sm"
-      class="text-violet-400 hover:text-violet-300 hover:bg-violet-950/30 px-2"
+      class="text-data hover:text-ink hover:bg-panel-2 px-3"
     >
       <Plus class="h-4 w-4" />
       Add savings goal
@@ -457,31 +453,31 @@
 
   <!-- Net summary -->
   {#if budgetMonthlyIncome > 0 || budgetMonthlyExpenses > 0 || monthlySetAside > 0}
-    <div class="flex items-center justify-between rounded-lg border border-[#252a3a] bg-[#0d0f14] px-4 py-2.5 text-sm">
-      <span class="text-slate-500">
+    <div class="flex items-center justify-between rounded-lg border border-line bg-canvas px-4 py-2.5 text-sm">
+      <span class="text-subtle">
         Monthly net{#if monthlySetAside > 0}<span class="text-xs"> (after {formatCurrency(monthlySetAside)} set aside)</span>{/if}
       </span>
-      <span class="font-semibold {budgetNet >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+      <span class="font-semibold {budgetNet >= 0 ? 'text-ink' : 'text-signal-text'}">
         {budgetNet >= 0 ? "+" : ""}{budgetNet.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })} / mo
       </span>
     </div>
   {/if}
 
   {#if error}
-    <p class="text-sm text-rose-400">{error}</p>
+    <p class="text-sm text-signal-text">{error}</p>
   {/if}
 
   {#if !hideActions}
     <div class="flex gap-3 pt-1">
-      <Button onclick={handleSubmit} disabled={submitting} class="h-10 flex-1">
+      <Button onclick={handleSubmit} disabled={submitting} class="h-11 flex-1">
         {#if submitting}
           {isEditing ? "Saving…" : "Creating…"}
         {:else}
-          {isEditing ? "Save changes" : "Create budget"}
+          {isEditing ? "Save changes" : "Create plan"}
         {/if}
       </Button>
       {#if oncancel}
-        <Button onclick={oncancel} variant="outline" class="h-10 px-5">Cancel</Button>
+        <Button onclick={oncancel} variant="outline" class="h-11 px-5">Cancel</Button>
       {/if}
     </div>
   {/if}

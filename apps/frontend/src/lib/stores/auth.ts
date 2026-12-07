@@ -1,5 +1,5 @@
 import { writable } from "svelte/store";
-import { httpGetCurrentUser, httpPostAuthRequestCode, httpPostAuthVerifyCode, httpPostAuthRegister, httpPostAuthLogout } from '$lib/requests/auth';
+import { httpPutOnboarding, httpGetCurrentUser, httpPostAuthRequestCode, httpPostAuthVerifyCode, httpPostAuthRegister, httpPostAuthLogout } from '$lib/requests/auth';
 import type { AuthUser, RegisterProfile, User } from "@finance-app/shared-types";
 
 type BackendAuthUser = User;
@@ -10,6 +10,7 @@ function normalizeAuthUser(user: BackendAuthUser): AuthUser {
     email: user.email,
     name: user.name ?? "",
     dateOfBirth: user.birthDate,
+    onboardingFinished: user.onboardingFinished,
   };
 }
 
@@ -145,4 +146,9 @@ export async function logout(): Promise<void> {
     applyLoggedOutState();
     setLoading(false);
   }
+}
+/** Finishes the first-run setup (or reopens it), so it's offered again or not. */
+export async function setOnboardingFinished(finished: boolean): Promise<void> {
+  await httpPutOnboarding(finished);
+  authState.update((state) => (state.user ? { ...state, user: { ...state.user, onboardingFinished: finished } } : state));
 }

@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { CreateEntryBody, FinanceCategory, FinanceEntryItem, FinanceState, InvestmentSettings } from '@finance-app/shared-types';
+import type { CreateCategoryBody, CreateEntryBody, FinanceCategory, FinanceEntryItem, FinanceState, InvestmentSettings } from '@finance-app/shared-types';
 
 export const httpGetFinanceCategories = (headers?: HeadersInit): Promise<FinanceCategory[] | null> =>
   api.get<FinanceCategory[]>('/v1/transactions/categories', { headers }).catch(() => null);
@@ -21,3 +21,6 @@ export const httpPutFinanceSettings = (settings: InvestmentSettings): Promise<vo
 
 export const httpPostFinanceEntry = <T = unknown>(body: CreateEntryBody): Promise<T> =>
   api.post('/v1/transactions/entries', body);
+
+export const httpPostCategory = (body: CreateCategoryBody): Promise<FinanceCategory> =>
+  api.post('/v1/transactions/categories', body);

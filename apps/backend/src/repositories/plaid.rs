@@ -239,6 +239,20 @@ pub async fn save_snapshot(
         .bind(&account.iso_currency_code)
         .execute(&mut *tx)
         .await?;
+
+        // Today's balance, for the net worth history (FIN-FR-51).
+        if let Some(balance) = account.current_balance {
+            sqlx::query(
+                "INSERT INTO account_balances (account_id, user_id, day, balance)
+                 VALUES ($1, $2, CURRENT_DATE, $3)
+                 ON CONFLICT (account_id, day) DO UPDATE SET balance = EXCLUDED.balance",
+            )
+            .bind(&account.account_id)
+            .bind(user_id)
+            .bind(balance)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
 
     let account_ids: Vec<&str> = snapshot

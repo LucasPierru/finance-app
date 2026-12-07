@@ -170,6 +170,11 @@ fn filtered<'a>(
         qb.push(" AND t.sub_category_id = ")
             .push_bind(sub_category_id.clone());
     }
+    if filters.uncategorized {
+        qb.push(format!(
+            " AND t.category_id IS NULL AND NOT t.is_internal AND NOT {IS_TRANSFER}"
+        ));
+    }
     // Same condition the summary uses for its totals.
     match filters.counted {
         Some(true) => qb.push(format!(" AND NOT t.is_internal AND NOT {IS_TRANSFER}")),
@@ -185,6 +190,7 @@ struct Totals {
     total_expenses: f64,
     transfer_count: i64,
     expense_count: i64,
+    uncategorized_count: i64,
 }
 
 #[derive(FromRow)]
@@ -220,7 +226,8 @@ pub async fn summary(
                COALESCE(SUM(CASE WHEN t.flow = 'income'  AND NOT {IS_TRANSFER} THEN t.amount ELSE 0 END), 0)::float8 AS total_income,
                COALESCE(SUM(CASE WHEN t.flow = 'expense' AND NOT {IS_TRANSFER} THEN t.amount ELSE 0 END), 0)::float8 AS total_expenses,
                COUNT(CASE WHEN {IS_TRANSFER} THEN 1 END) AS transfer_count,
-               COUNT(CASE WHEN t.flow = 'expense' AND NOT {IS_TRANSFER} THEN 1 END) AS expense_count
+               COUNT(CASE WHEN t.flow = 'expense' AND NOT {IS_TRANSFER} THEN 1 END) AS expense_count,
+               COUNT(CASE WHEN t.category_id IS NULL AND NOT {IS_TRANSFER} THEN 1 END) AS uncategorized_count
              FROM transactions t"
         ),
         user_id,
@@ -276,6 +283,7 @@ pub async fn summary(
         total_expenses: totals.total_expenses,
         transfer_count: totals.transfer_count,
         expense_transaction_count: totals.expense_count,
+        uncategorized_count: totals.uncategorized_count,
         category_breakdown: by_category
             .into_iter()
             .map(|r| CategoryTotal {

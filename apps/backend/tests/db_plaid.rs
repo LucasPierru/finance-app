@@ -12,7 +12,7 @@ use finance_backend::crypto::encrypt_plaid_token;
 use finance_backend::models::{BankAccount, BankTransaction, FinanceEntryType, TransactionFilters};
 use finance_backend::repositories::plaid::{self as repo, ItemSnapshot};
 use finance_backend::repositories::transactions::{self, TransactionOverride};
-use finance_backend::repositories::{categories, users};
+use finance_backend::repositories::{categories, net_worth, users};
 use sqlx::PgPool;
 
 async fn test_db() -> Option<PgPool> {
@@ -238,6 +238,16 @@ async fn connects_syncs_and_disconnects_a_bank() {
         Some("cursor-2")
     );
 
+    // ── Each sync records today's balance; a closed account's history goes with it ──
+    let today = chrono::Local::now().date_naive();
+    let history = net_worth::history(&db, &user.id, today - chrono::Days::new(7))
+        .await
+        .unwrap();
+    let last = history.last().unwrap();
+    assert_eq!(last.assets, 1234.56, "only the open account counts");
+    assert_eq!(last.total, 1234.56);
+    assert_eq!(net_worth::accounts(&db, &user.id).await.unwrap().len(), 1);
+
     // ── Disconnect removes the bank and its synced transactions ──
     repo::disconnect(&db, &user.id, Some(&item_id))
         .await
@@ -253,6 +263,13 @@ async fn connects_syncs_and_disconnects_a_bank() {
     .await
     .unwrap();
     assert_eq!(left, 0);
+    let balances: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM account_balances WHERE user_id = $1")
+            .bind(&user.id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(balances, 0, "the bank's balance history is deleted with it");
 
     sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(&user.id)
