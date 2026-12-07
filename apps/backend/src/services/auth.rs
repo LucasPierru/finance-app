@@ -12,9 +12,11 @@ use crate::models::{RegisterBody, User};
 use crate::repositories::{auth as auth_repo, users};
 use crate::state::AppState;
 
-/// How long a refresh token stays usable after it was exchanged. Several requests can refresh
-/// with the same token at once (a reloaded tab, a preload); without this, all but the first get a
-/// 401 and the client clears the cookies the first one just set.
+/// How long a refresh token stays usable after it was exchanged, whatever happens to its
+/// successor. Several requests can refresh with the same token at once (a reloaded tab, a
+/// preload); without this, all but the first get a 401 and the client clears the cookies the first
+/// one just set. After it, the old token works only while its successor was never used (the
+/// response carrying it was lost): see `auth_repo::rotate_refresh_token`.
 pub const REFRESH_ROTATION_GRACE: Duration = Duration::from_secs(30);
 
 pub struct Session {
@@ -173,12 +175,22 @@ pub async fn refresh(state: &AppState, refresh_token: Option<String>) -> AppResu
         .ok_or_else(|| AppError::not_found("User not found"))?;
 
     let mut tx = state.db.begin().await?;
-    // Revoked tokens are refused here, except one rotated in the last few seconds (see
-    // REFRESH_ROTATION_GRACE): a concurrent refresh with the same token gets its own session.
-    if !auth_repo::rotate_refresh_token(&mut *tx, &stored.id, REFRESH_ROTATION_GRACE).await? {
+    // Revoked tokens are refused here, except a rotated one whose successor may not have reached
+    // the client (see REFRESH_ROTATION_GRACE and `rotate_refresh_token`).
+    let Some(previous) =
+        auth_repo::rotate_refresh_token(&mut *tx, &stored.id, REFRESH_ROTATION_GRACE).await?
+    else {
         return Err(invalid());
-    }
+    };
     let session = issue_session(state, &mut *tx, user).await?;
+    auth_repo::replace_refresh_token(
+        &mut tx,
+        &stored.id,
+        &sha256_hex(&session.refresh_token),
+        previous.as_deref(),
+        REFRESH_ROTATION_GRACE,
+    )
+    .await?;
     tx.commit().await?;
     Ok(session)
 }

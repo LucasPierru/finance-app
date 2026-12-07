@@ -99,30 +99,77 @@ pub async fn find_refresh_token(
     .await?)
 }
 
-/// Retires a token because it is being exchanged for a new one. Returns `false` if it may not be
-/// exchanged: revoked by a logout, or rotated more than `grace` ago. A token rotated within
-/// `grace` can be exchanged again, so concurrent refreshes with the same token all succeed. The
-/// check and the update are one statement, so a refresh racing a logout can't slip through.
+/// Retires a token because it is being exchanged for a new one. Returns `None` if it may not be
+/// exchanged: revoked by a logout, or rotated more than `grace` ago and its successor already used.
+///
+/// A rotated token stays exchangeable
+/// - for `grace` after its rotation, so concurrent refreshes with the same token all succeed;
+/// - after that, as long as its successor was never used: the response carrying the successor
+///   probably never reached the client, which still holds this token.
+///
+/// On success, returns the successor this exchange makes obsolete, if any (see
+/// [`replace_refresh_token`]). The check and the update are one statement, so a refresh racing a
+/// logout can't slip through.
 pub async fn rotate_refresh_token(
     db: impl PgExecutor<'_>,
     id: &str,
     grace: Duration,
-) -> AppResult<bool> {
-    let result = sqlx::query(
-        "UPDATE refresh_tokens
-         SET revoked_at = COALESCE(revoked_at, NOW()), rotated_at = COALESCE(rotated_at, NOW())
-         WHERE id = $1::uuid
-           AND (revoked_at IS NULL OR rotated_at > NOW() - make_interval(secs => $2))",
+) -> AppResult<Option<Option<String>>> {
+    let row: Option<(Option<String>,)> = sqlx::query_as(
+        "UPDATE refresh_tokens t
+         SET revoked_at = COALESCE(t.revoked_at, NOW()), rotated_at = COALESCE(t.rotated_at, NOW())
+         WHERE t.id = $1::uuid
+           AND (t.revoked_at IS NULL
+                OR (t.rotated_at IS NOT NULL
+                    AND (t.rotated_at > NOW() - make_interval(secs => $2)
+                         OR EXISTS (SELECT 1 FROM refresh_tokens s
+                                    WHERE s.id = t.replaced_by AND s.revoked_at IS NULL))))
+         RETURNING t.replaced_by::text",
     )
     .bind(id)
     .bind(grace.as_secs_f64())
-    .execute(db)
+    .fetch_optional(db)
     .await?;
-    Ok(result.rows_affected() == 1)
+    Ok(row.map(|(previous,)| previous))
 }
 
-/// Revokes a token at logout. Also ends the rotation grace of the same user's recently rotated
-/// tokens, so a token replaced moments before the logout can't start a new session.
+/// Records `new_token_hash` as the successor of token `id`. `previous` (from
+/// [`rotate_refresh_token`]) was an earlier successor the client apparently never received: it is
+/// revoked, unless it is younger than `grace` (another request racing this one may have handed
+/// it to the client).
+pub async fn replace_refresh_token(
+    db: &mut sqlx::PgConnection,
+    id: &str,
+    new_token_hash: &str,
+    previous: Option<&str>,
+    grace: Duration,
+) -> AppResult<()> {
+    if let Some(previous) = previous {
+        sqlx::query(
+            "UPDATE refresh_tokens SET revoked_at = NOW()
+             WHERE id = $1::uuid AND revoked_at IS NULL
+               AND created_at <= NOW() - make_interval(secs => $2)",
+        )
+        .bind(previous)
+        .bind(grace.as_secs_f64())
+        .execute(&mut *db)
+        .await?;
+    }
+    sqlx::query(
+        "UPDATE refresh_tokens
+         SET replaced_by = (SELECT id FROM refresh_tokens WHERE token_hash = $2)
+         WHERE id = $1::uuid",
+    )
+    .bind(id)
+    .bind(new_token_hash)
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+
+/// Revokes a token at logout. Also clears `rotated_at` on the same user's rotated tokens, which
+/// makes them unexchangeable (see [`rotate_refresh_token`]): a token replaced before the logout
+/// can't start a new session.
 pub async fn revoke_refresh_token_by_hash(
     db: impl PgExecutor<'_>,
     token_hash: &str,
