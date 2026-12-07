@@ -257,7 +257,7 @@ async fn register_verify_refresh_and_logout() {
         .expect(200);
     assert_eq!(me["user"]["name"], "Ada");
 
-    // Refreshing rotates the refresh token: the old one stops working.
+    // Refreshing rotates the refresh token.
     let res = api
         .call_with_cookies(
             "POST",
@@ -268,14 +268,34 @@ async fn register_verify_refresh_and_logout() {
     res.expect(200);
     let rotated = res.cookies.clone();
     assert_ne!(rotated["refresh_token"], session["refresh_token"]);
-    api.call(
-        "POST",
-        "/v1/auth/refresh",
-        None,
-        Some(json!({ "refreshToken": session["refresh_token"] })),
+    // Right after, the old token still works once more for a concurrent request (a reloaded tab,
+    // a preload), so that request doesn't sign the user out.
+    let old_refresh = json!({ "refreshToken": session["refresh_token"] });
+    api.call("POST", "/v1/auth/refresh", None, Some(old_refresh.clone()))
+        .await
+        .expect(200);
+    // Once the grace period is over, it stops working.
+    sqlx::query(
+        "UPDATE refresh_tokens SET rotated_at = rotated_at - INTERVAL '1 minute' WHERE token_hash = $1",
     )
+    .bind(sha256_hex(&session["refresh_token"]))
+    .execute(&api.db)
     .await
-    .expect(401);
+    .unwrap();
+    api.call("POST", "/v1/auth/refresh", None, Some(old_refresh))
+        .await
+        .expect(401);
+
+    // Refreshes that race with the same token all get a session.
+    let previous = rotated;
+    let cookie = [("refresh_token", previous["refresh_token"].as_str())];
+    let (a, b) = tokio::join!(
+        api.call_with_cookies("POST", "/v1/auth/refresh", &cookie),
+        api.call_with_cookies("POST", "/v1/auth/refresh", &cookie),
+    );
+    a.expect(200);
+    b.expect(200);
+    let rotated = a.cookies.clone();
 
     // Logging out clears both cookies and revokes the refresh token.
     let res = api
@@ -298,6 +318,10 @@ async fn register_verify_refresh_and_logout() {
     )
     .await
     .expect(401);
+    // The logout also ends the grace period of the token rotated just before.
+    api.call_with_cookies("POST", "/v1/auth/refresh", &cookie)
+        .await
+        .expect(401);
 }
 
 #[tokio::test]

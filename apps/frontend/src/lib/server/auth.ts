@@ -132,9 +132,12 @@ export async function resolveAuthSession(cookieHeader: string | null): Promise<A
   });
 
   if (!refreshResponse.ok) {
+    // Clear the cookies only when the backend says the refresh token is no good (400 missing,
+    // 401 invalid, 404 user gone). After a 5xx or a 429 the token may still be valid: keep it.
+    const rejected = [400, 401, 404].includes(refreshResponse.status);
     return {
       auth: unauthenticated(),
-      setCookieHeaders: expiredCookieHeaders(),
+      setCookieHeaders: rejected ? expiredCookieHeaders() : [],
     };
   }
 

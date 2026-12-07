@@ -1,5 +1,7 @@
 //! Passwordless sign-in: email a 6-digit code, exchange it for an access + refresh token pair.
 
+use std::time::Duration;
+
 use chrono::{NaiveDate, Utc};
 use sqlx::PgExecutor;
 
@@ -9,6 +11,11 @@ use crate::jwt::{create_token, verify_token, TokenType};
 use crate::models::{RegisterBody, User};
 use crate::repositories::{auth as auth_repo, users};
 use crate::state::AppState;
+
+/// How long a refresh token stays usable after it was exchanged. Several requests can refresh
+/// with the same token at once (a reloaded tab, a preload); without this, all but the first get a
+/// 401 and the client clears the cookies the first one just set.
+pub const REFRESH_ROTATION_GRACE: Duration = Duration::from_secs(30);
 
 pub struct Session {
     pub user: User,
@@ -157,10 +164,7 @@ pub async fn refresh(state: &AppState, refresh_token: Option<String>) -> AppResu
     let stored = auth_repo::find_refresh_token(&state.db, &sha256_hex(&token))
         .await?
         .ok_or_else(invalid)?;
-    if stored.user_id != identity.user_id
-        || stored.revoked_at.is_some()
-        || stored.expires_at <= Utc::now()
-    {
+    if stored.user_id != identity.user_id || stored.expires_at <= Utc::now() {
         return Err(invalid());
     }
 
@@ -169,8 +173,9 @@ pub async fn refresh(state: &AppState, refresh_token: Option<String>) -> AppResu
         .ok_or_else(|| AppError::not_found("User not found"))?;
 
     let mut tx = state.db.begin().await?;
-    // If two refreshes race with the same token, only the first revokes it; the other is rejected.
-    if !auth_repo::revoke_refresh_token(&mut *tx, &stored.id).await? {
+    // Revoked tokens are refused here, except one rotated in the last few seconds (see
+    // REFRESH_ROTATION_GRACE): a concurrent refresh with the same token gets its own session.
+    if !auth_repo::rotate_refresh_token(&mut *tx, &stored.id, REFRESH_ROTATION_GRACE).await? {
         return Err(invalid());
     }
     let session = issue_session(state, &mut *tx, user).await?;

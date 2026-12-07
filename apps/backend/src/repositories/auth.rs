@@ -1,5 +1,7 @@
 //! Login codes and refresh tokens. Both are stored as SHA-256 hashes, never in clear.
 
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgExecutor, PgPool};
 
@@ -17,7 +19,6 @@ pub struct RefreshToken {
     pub id: String,
     pub user_id: String,
     pub expires_at: DateTime<Utc>,
-    pub revoked_at: Option<DateTime<Utc>>,
 }
 
 /// Stores a new login code and clears out expired ones.
@@ -91,30 +92,47 @@ pub async fn find_refresh_token(
     token_hash: &str,
 ) -> AppResult<Option<RefreshToken>> {
     Ok(sqlx::query_as(
-        "SELECT id::text AS id, user_id, expires_at, revoked_at FROM refresh_tokens WHERE token_hash = $1",
+        "SELECT id::text AS id, user_id, expires_at FROM refresh_tokens WHERE token_hash = $1",
     )
     .bind(token_hash)
     .fetch_optional(db)
     .await?)
 }
 
-/// Revokes a token. Returns `false` if it was already revoked (e.g. a concurrent refresh won).
-pub async fn revoke_refresh_token(db: impl PgExecutor<'_>, id: &str) -> AppResult<bool> {
+/// Retires a token because it is being exchanged for a new one. Returns `false` if it may not be
+/// exchanged: revoked by a logout, or rotated more than `grace` ago. A token rotated within
+/// `grace` can be exchanged again, so concurrent refreshes with the same token all succeed. The
+/// check and the update are one statement, so a refresh racing a logout can't slip through.
+pub async fn rotate_refresh_token(
+    db: impl PgExecutor<'_>,
+    id: &str,
+    grace: Duration,
+) -> AppResult<bool> {
     let result = sqlx::query(
-        "UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = $1::uuid AND revoked_at IS NULL",
+        "UPDATE refresh_tokens
+         SET revoked_at = COALESCE(revoked_at, NOW()), rotated_at = COALESCE(rotated_at, NOW())
+         WHERE id = $1::uuid
+           AND (revoked_at IS NULL OR rotated_at > NOW() - make_interval(secs => $2))",
     )
     .bind(id)
+    .bind(grace.as_secs_f64())
     .execute(db)
     .await?;
     Ok(result.rows_affected() == 1)
 }
 
+/// Revokes a token at logout. Also ends the rotation grace of the same user's recently rotated
+/// tokens, so a token replaced moments before the logout can't start a new session.
 pub async fn revoke_refresh_token_by_hash(
     db: impl PgExecutor<'_>,
     token_hash: &str,
 ) -> AppResult<()> {
     sqlx::query(
-        "UPDATE refresh_tokens SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL",
+        "UPDATE refresh_tokens
+         SET revoked_at = COALESCE(revoked_at, NOW()), rotated_at = NULL
+         WHERE token_hash = $1
+            OR (rotated_at IS NOT NULL
+                AND user_id = (SELECT user_id FROM refresh_tokens WHERE token_hash = $1))",
     )
     .bind(token_hash)
     .execute(db)
