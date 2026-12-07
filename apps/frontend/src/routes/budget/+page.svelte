@@ -25,6 +25,7 @@
   import { formatMoney } from "#lib/utils/money.ts";
   import { lineName, monthClock } from "#lib/utils/overview.ts";
   import { getMonthKey } from "#lib/utils/date.ts";
+  import { inputNumber, type NumberInputValue } from "#lib/utils/number-input.ts";
   import { Star, X } from "lucide-svelte";
   import { errorMessage, notify } from "#lib/stores/notifications.ts";
 
@@ -176,7 +177,7 @@
   let savedDialogOpen = $state(false);
   let savedPlan = $state<BudgetPlan | null>(null);
   let savedItemIndex = $state(-1);
-  let savedValue = $state("");
+  let savedValue = $state<NumberInputValue>("");
   let savedSaving = $state(false);
   let savedError = $state<string | null>(null);
   const savedItem = $derived<BudgetPlanItem | null>(savedPlan?.items[savedItemIndex] ?? null);
@@ -191,8 +192,8 @@
 
   async function saveSavedAmount() {
     if (!savedPlan || !savedItem) return;
-    const value = Number(savedValue);
-    if (savedValue.trim() === "" || !Number.isFinite(value) || value < 0) {
+    const value = inputNumber(savedValue);
+    if (value === null || value < 0) {
       savedError = "Enter an amount of 0 or more.";
       return;
     }

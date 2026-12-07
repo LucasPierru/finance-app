@@ -11,6 +11,7 @@
   import CategorySelect from "#lib/components/CategorySelect.svelte";
   import { previewSetAside, toMonthly } from "#lib/utils/budget.ts";
   import { formatCurrency } from "#lib/utils/format.ts";
+  import { inputNumber, inputText, type NumberInputValue } from "#lib/utils/number-input.ts";
 
   type Period = "weekly" | "biweekly" | "monthly" | "yearly";
   type Flow = "income" | "expense";
@@ -23,12 +24,12 @@
     /** Raw category or subcategory ID shown in the <select>. Resolved on submit. */
     selectValue: string;
     /** Spending: the limit per period. Buffer: the monthly contribution. Unused for goals. */
-    amount: string;
+    amount: NumberInputValue;
     period: Period;
     /** Buffer and goal fields. */
     name: string;
-    target: string;
-    saved: string;
+    target: NumberInputValue;
+    saved: NumberInputValue;
     /** Goal: `YYYY-MM`, from <input type="month">. */
     targetMonth: string;
   }
@@ -37,9 +38,9 @@
     return { key, kind, flow, selectValue: "", amount: "", period: "monthly", name: "", target: "", saved: "", targetMonth: "" };
   }
 
-  function positive(value: string): number {
-    const n = Number(value);
-    return Number.isFinite(n) && n > 0 ? n : 0;
+  function positive(value: NumberInputValue): number {
+    const n = inputNumber(value);
+    return n !== null && n > 0 ? n : 0;
   }
 
   /** What a buffer or goal draft would set aside per month, as the server will compute it. */
@@ -167,7 +168,7 @@
     const validItems = items.filter((item) =>
       item.kind === "spending"
         ? positive(item.amount) > 0
-        : [item.name, item.target, item.saved, item.amount, item.targetMonth].some((v) => v.trim() !== ""),
+        : [item.name, item.target, item.saved, item.amount, item.targetMonth].some((v) => inputText(v) !== ""),
     );
 
     if (validItems.length === 0) {
@@ -182,9 +183,9 @@
           return {
             kind: item.kind,
             name: item.name.trim() || null,
-            targetAmount: item.target.trim() ? Number(item.target) : null,
-            savedAmount: item.saved.trim() ? Number(item.saved) : 0,
-            amount: item.kind === "buffer" && item.amount.trim() ? Number(item.amount) : undefined,
+            targetAmount: inputNumber(item.target),
+            savedAmount: inputNumber(item.saved) ?? 0,
+            amount: item.kind === "buffer" ? (inputNumber(item.amount) ?? undefined) : undefined,
             targetDate: item.kind === "goal" ? item.targetMonth || null : null,
           };
         }
