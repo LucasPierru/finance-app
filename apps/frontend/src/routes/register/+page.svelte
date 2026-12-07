@@ -2,11 +2,11 @@
 
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import AuthShell from "$lib/components/shell/AuthShell.svelte";
-  import { authState, requestRegistrationCode, verifyRegistrationCode } from "$lib/stores/auth";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import AuthShell from "#lib/components/shell/AuthShell.svelte";
+  import { authState, requestRegistrationCode, verifyRegistrationCode } from "#lib/stores/auth.ts";
 
   let email = $state("");
   let name = $state("");

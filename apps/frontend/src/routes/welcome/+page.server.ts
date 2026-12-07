@@ -1,5 +1,5 @@
 import type { PageServerLoad } from "./$types";
-import { httpGetBudgetPlans } from "$lib/requests/budget";
+import { httpGetBudgetPlans } from "#lib/requests/budget.ts";
 
 export const load: PageServerLoad = async ({ locals }) => {
   const accessToken = locals.auth.accessToken;

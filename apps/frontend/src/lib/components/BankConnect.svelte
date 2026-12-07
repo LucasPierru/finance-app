@@ -7,10 +7,10 @@
    */
   import { onMount } from "svelte";
   import { LoaderCircle } from "lucide-svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
-  import { bankError, bankLoading, createPlaidLinkToken, exchangePublicToken, syncBankData } from "$lib/stores/banking";
-  import { errorMessage } from "$lib/stores/notifications";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
+  import { bankError, bankLoading, createPlaidLinkToken, exchangePublicToken, syncBankData } from "#lib/stores/banking.ts";
+  import { errorMessage } from "#lib/stores/notifications.ts";
 
   let { label = "Connect a bank", onconnected }: { label?: string; onconnected?: () => void } = $props();
 

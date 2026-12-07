@@ -1,6 +1,6 @@
 import { derived, writable } from "svelte/store";
-import { invalidateAll } from "$app/navigation";
-import { httpGetPlaidState, httpPostPlaidLinkToken, httpPostPlaidExchangePublicToken, httpPostPlaidSync, httpDeletePlaidConnection } from "$lib/requests/plaid";
+import { refreshAll } from "$app/navigation";
+import { httpGetPlaidState, httpPostPlaidLinkToken, httpPostPlaidExchangePublicToken, httpPostPlaidSync, httpDeletePlaidConnection } from "#lib/requests/plaid.ts";
 import type { BankConnectionState } from "@finance-app/shared-types";
 
 const initialState: BankConnectionState = {
@@ -269,7 +269,7 @@ export async function syncBankData() {
   try {
     const payload = await httpPostPlaidSync();
     bankState.set(payload);
-    await invalidateAll();
+    await refreshAll();
   } catch (error) {
     const message = error instanceof Error ? error.message : "Bank sync failed";
     bankError.set(message);
@@ -288,7 +288,7 @@ export async function disconnectBank(itemId: string) {
     const state = await httpGetPlaidState();
     bankState.set(state);
     // The bank's transactions were deleted too: reload the pages' data.
-    await invalidateAll();
+    await refreshAll();
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not disconnect account";
     bankError.set(message);

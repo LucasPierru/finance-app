@@ -1,5 +1,5 @@
 import type { PageServerLoad } from "./$types";
-import { httpGetNetWorth } from "$lib/requests/netWorth";
+import { httpGetNetWorth } from "#lib/requests/netWorth.ts";
 
 export type NetWorthView = "1m" | "1y" | "all";
 const VIEWS: NetWorthView[] = ["1m", "1y", "all"];

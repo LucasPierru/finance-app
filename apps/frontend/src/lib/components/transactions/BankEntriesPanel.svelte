@@ -2,24 +2,24 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
   import { Search, X, ArrowUpDown, ArrowUp, ArrowDown, ChevronDown, Calendar as CalendarIcon } from "lucide-svelte";
-  import CategorySelect from "$lib/components/CategorySelect.svelte";
-  import * as Dialog from "$lib/components/ui/dialog/index.js";
-  import * as Drawer from "$lib/components/ui/drawer";
-  import { Checkbox } from "$lib/components/ui/checkbox";
-  import * as Popover from "$lib/components/ui/popover";
-  import { Calendar as CalendarPicker } from "$lib/components/ui/calendar";
+  import CategorySelect from "#lib/components/CategorySelect.svelte";
+  import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import * as Drawer from "#lib/components/ui/drawer/index.ts";
+  import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+  import * as Popover from "#lib/components/ui/popover/index.ts";
+  import { Calendar as CalendarPicker } from "#lib/components/ui/calendar/index.ts";
   import { parseDate, type DateValue } from "@internationalized/date";
-  import { httpPostManualTransaction, httpPatchTransaction, httpDeleteTransaction } from "$lib/requests/transactions";
+  import { httpPostManualTransaction, httpPatchTransaction, httpDeleteTransaction } from "#lib/requests/transactions.ts";
   import type { BankAccount, FinanceCategory } from "@finance-app/shared-types";
-  import { createTransactionRequest, get } from "$lib/stores/ui";
-  import { formatFlowAmount, formatMoney } from "$lib/utils/money";
-  import { getMonthKey } from "$lib/utils/date";
-  import DeleteModal from "$lib/components/DeleteModal.svelte";
+  import { createTransactionRequest, get } from "#lib/stores/ui.ts";
+  import { formatFlowAmount, formatMoney } from "#lib/utils/money.ts";
+  import { getMonthKey } from "#lib/utils/date.ts";
+  import DeleteModal from "#lib/components/DeleteModal.svelte";
 
   type Mode = "transactions" | "uncategorized" | "recurring";
 

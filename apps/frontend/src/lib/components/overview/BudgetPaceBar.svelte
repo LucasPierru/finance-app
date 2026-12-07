@@ -2,8 +2,8 @@
 
 <script lang="ts">
   /** One budget line: spent of budget, a bar, and a tick for how much of the month has passed. */
-  import { formatMoney } from "$lib/utils/money";
-  import type { BudgetLine } from "$lib/utils/overview";
+  import { formatMoney } from "#lib/utils/money.ts";
+  import type { BudgetLine } from "#lib/utils/overview.ts";
 
   let { line, progress }: { line: BudgetLine; progress: number } = $props();
 </script>

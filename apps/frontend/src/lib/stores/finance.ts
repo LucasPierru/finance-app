@@ -1,9 +1,9 @@
 import { derived, writable } from 'svelte/store';
-import { api } from '$lib/requests/api';
-import { httpPutFinanceRevenues, httpPutFinanceCosts, httpPutFinanceSettings, httpPostFinanceEntry } from '$lib/requests/finance';
-import { bankState, categorizedBankTransactions } from '$lib/stores/banking';
-import { errorMessage, notify } from '$lib/stores/notifications';
-import { DEFAULT_INVESTMENT_SETTINGS, normalizeInvestmentSettings } from '$lib/utils/investment-settings';
+import { api } from '#lib/requests/api.ts';
+import { httpPutFinanceRevenues, httpPutFinanceCosts, httpPutFinanceSettings, httpPostFinanceEntry } from '#lib/requests/finance.ts';
+import { bankState, categorizedBankTransactions } from '#lib/stores/banking.ts';
+import { errorMessage, notify } from '#lib/stores/notifications.ts';
+import { DEFAULT_INVESTMENT_SETTINGS, normalizeInvestmentSettings } from '#lib/utils/investment-settings.ts';
 import type { InvestmentSettings } from '@finance-app/shared-types';
 
 export type { InvestmentSettings };

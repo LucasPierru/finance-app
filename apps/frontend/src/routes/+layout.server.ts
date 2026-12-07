@@ -1,6 +1,6 @@
 import { redirect } from "@sveltejs/kit";
 import type { LayoutServerLoad } from "./$types";
-import { loadFinancePageData } from "$lib/server/page-data";
+import { loadFinancePageData } from "#lib/server/page-data.ts";
 
 export const load: LayoutServerLoad = async ({ url, locals, depends }) => {
   const pathname = url.pathname;

@@ -7,7 +7,7 @@
    * two labels: where it started, and "Now".
    */
   import type { NetWorthPoint } from "@finance-app/shared-types";
-  import { formatMoney } from "$lib/utils/money";
+  import { formatMoney } from "#lib/utils/money.ts";
 
   let { points, compact = false }: { points: NetWorthPoint[]; compact?: boolean } = $props();
 

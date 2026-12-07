@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Monorepo with three packages:
 
-- `apps/frontend` — SvelteKit 2 / Svelte 5 app (Vite, Tailwind CSS 4, shadcn-svelte/bits-ui; charts are hand-drawn SVG)
+- `apps/frontend` — SvelteKit 3 / Svelte 5 app (Vite 8, Tailwind CSS 4, shadcn-svelte/bits-ui; charts are hand-drawn SVG)
 - `apps/backend` — Rust API (axum, sqlx/PostgreSQL, JWT auth, Plaid over REST, lettre for email)
 - `packages/shared-types` — TypeScript API types **generated from the Rust backend**, consumed from source by the frontend
 
@@ -55,28 +55,28 @@ Other modules: `config.rs` (env), `error.rs` (`AppError`/`AppResult`), `extract.
 
 ## Frontend architecture
 
-SvelteKit file-based routing under `src/routes/`. Each route may have:
+SvelteKit file-based routing under `src/routes/`. SvelteKit config lives in the `sveltekit({...})` plugin in `vite.config.js` (there is no `svelte.config.js`). Imports from `src/lib` use the `#lib/...` subpath import with the file extension (e.g. `#lib/requests/api.ts`); `$lib` and `$app/stores` no longer exist (use `$app/state`). Each route may have:
 
 - `+page.server.ts` — server-only `load` function; fetches data from the backend using the user's access token from `locals.auth.accessToken`
 - `+page.svelte` — the page component
 
 **Session resolution** (`src/hooks.server.ts`): runs on every request via `resolveAuthSession`, which tries the access-token cookie, then silently refreshes using the refresh token, and writes `event.locals.auth`. The root `+layout.server.ts` redirects unauthenticated users to `/login`.
 
-**API client** (`$lib/requests/api.ts`): exports a single `api` object with `get/post/put/patch/delete` methods. Each method builds the URL from `PUBLIC_API_BASE_URL`, auto-serializes the body to JSON, and throws on error with the parsed `message` from the response. When running in the browser, `credentials: 'include'` and `cache: 'no-store'` are added automatically via `$app/environment`'s `browser` flag — callers don't set these manually.
+**API client** (`#lib/requests/api.ts`): exports a single `api` object with `get/post/put/patch/delete` methods. Each method builds the URL from `PUBLIC_API_BASE_URL`, auto-serializes the body to JSON, and throws on error with the parsed `message` from the response. When running in the browser, `credentials: 'include'` and `cache: 'no-store'` are added automatically via `$app/env`'s `browser` flag — callers don't set these manually.
 
-Route-specific request helpers in `$lib/requests/{auth,budget,finance,plaid,transactions}.ts` are thin wrappers:
+Route-specific request helpers in `#lib/requests/{auth,budget,finance,plaid,transactions}.ts` are thin wrappers:
 - SSR helpers (called from `+page.server.ts`) pass `{ headers }` and use `.catch(() => null)` for null-on-failure behavior.
 - Mutation helpers (called from client components/stores) just call `api.post/put/patch/delete` with a plain body object.
 
-`httpGetAuthMe` and `httpPostAuthRefresh` in `$lib/requests/auth.ts` are the only exceptions — they call `fetch` directly to return a raw `Response` so `$lib/server/auth.ts` can inspect `Set-Cookie` headers.
+`httpGetAuthMe` and `httpPostAuthRefresh` in `#lib/requests/auth.ts` are the only exceptions — they call `fetch` directly to return a raw `Response` so `#lib/server/auth.ts` can inspect `Set-Cookie` headers.
 
-**State**: Svelte stores in `$lib/stores/` hold client-side finance, auth, and banking state. Server-loaded data flows in via page `data` props; the root `+layout.svelte` loads the finance stores (`hydrateFinanceState`) whenever the layout data changes. The revenues, costs and settings stores save every change; a failed save shows a message and restores the last saved value, and if the initial load failed (`initialFinanceState: null`) saving stays off.
+**State**: Svelte stores in `#lib/stores/` hold client-side finance, auth, and banking state. Server-loaded data flows in via page `data` props; the root `+layout.svelte` loads the finance stores (`hydrateFinanceState`) whenever the layout data changes. The revenues, costs and settings stores save every change; a failed save shows a message and restores the last saved value, and if the initial load failed (`initialFinanceState: null`) saving stays off.
 
-**Errors shown to the user**: call `notify(message)` from `$lib/stores/notifications` (rendered by `Notices.svelte` in the root layout) instead of only logging to the console.
+**Errors shown to the user**: call `notify(message)` from `#lib/stores/notifications` (rendered by `Notices.svelte` in the root layout) instead of only logging to the console.
 
-**UI components**: shadcn-svelte primitives in `$lib/components/ui/`; feature components directly in `$lib/components/`. The app shell (sidebar, phone tab bar, nav items) is in `$lib/components/shell/`.
+**UI components**: shadcn-svelte primitives in `#lib/components/ui/`; feature components directly in `#lib/components/`. The app shell (sidebar, phone tab bar, nav items) is in `#lib/components/shell/`.
 
-**Design system (redesign, direction A "Ice and ink")**: colours are tokens in `src/app.css` with two themes, Day and Night (`data-theme`, chosen in Settings or following the device, see `$lib/stores/theme.ts`). Use the semantic classes (`bg-canvas`, `bg-panel`, `text-ink`, `text-subtle`, `border-line`, `bg-data`, `bg-signal`/`text-signal-text`), never hard-coded colours. Pink (`signal`) only marks what needs attention (over budget, a bank error). Amounts are ink with a sign, not red/green: format them with `$lib/utils/money.ts`. Fonts: Space Grotesk (`font-display`) for titles and key figures, Inter for text. Page headings with a month use `shell/MonthHeader.svelte`; charts are SVG components (`overview/PaceChart`, `projection/ProjectionChart`) with HTML labels, not a chart library.
+**Design system (redesign, direction A "Ice and ink")**: colours are tokens in `src/app.css` with two themes, Day and Night (`data-theme`, chosen in Settings or following the device, see `#lib/stores/theme.ts`). Use the semantic classes (`bg-canvas`, `bg-panel`, `text-ink`, `text-subtle`, `border-line`, `bg-data`, `bg-signal`/`text-signal-text`), never hard-coded colours. Pink (`signal`) only marks what needs attention (over budget, a bank error). Amounts are ink with a sign, not red/green: format them with `#lib/utils/money.ts`. Fonts: Space Grotesk (`font-display`) for titles and key figures, Inter for text. Page headings with a month use `shell/MonthHeader.svelte`; charts are SVG components (`overview/PaceChart`, `projection/ProjectionChart`) with HTML labels, not a chart library.
 
 ## Shared types
 
@@ -95,4 +95,4 @@ Backend `apps/backend/.env` (see `src/config.rs` for the full list):
 - `FRONTEND_ORIGIN` (default `http://localhost:5173`)
 - `CLIENT_IP_HEADER` (only behind a trusted proxy)
 
-Frontend `.env`: `PUBLIC_API_BASE_URL` (default `http://localhost:4000`), read at run time through `$env/dynamic/public`. In production also `ORIGIN` (adapter-node).
+Frontend `.env`: `PUBLIC_API_BASE_URL` (default `http://localhost:4000`), declared in `src/env.ts` (`defineEnvVars`) and read at run time through `$app/env/public`. In production also `ORIGIN` (adapter-node; leave `paths.origin` unset in `vite.config.js` or `ORIGIN` is ignored).

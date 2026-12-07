@@ -1,5 +1,5 @@
 import type { AuthUser, User } from "@finance-app/shared-types";
-import { httpGetAuthMe, httpPostAuthRefresh } from "$lib/requests/auth";
+import { httpGetAuthMe, httpPostAuthRefresh } from "#lib/requests/auth.ts";
 
 type BackendAuthUser = User;
 

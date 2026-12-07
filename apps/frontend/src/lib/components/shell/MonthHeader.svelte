@@ -45,7 +45,7 @@
     if (onchange) onchange(next);
     else if (value !== undefined) value = next;
     else {
-      const params = new URLSearchParams(page.url.searchParams);
+      const params = new URLSearchParams(page.url.search);
       params.set("month", next);
       params.delete("page");
       goto(`?${params}`);

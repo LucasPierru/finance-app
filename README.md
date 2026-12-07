@@ -13,7 +13,7 @@ working name.)
 
 ## Getting started
 
-Needs Rust (https://rustup.rs), Node.js 20 or later and Docker.
+Needs Rust (https://rustup.rs), Node.js 22.17 or later and Docker.
 
 ```bash
 npm run db:up                         # PostgreSQL in Docker, port 5433

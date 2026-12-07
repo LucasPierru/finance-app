@@ -6,7 +6,7 @@
    * the previous month dashed, the plan as a dotted ceiling, and a "Today" marker. Labels sit on
    * the line ends instead of a legend.
    */
-  import { formatMoney } from "$lib/utils/money";
+  import { formatMoney } from "#lib/utils/money.ts";
 
   let {
     current,

@@ -1,18 +1,18 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import { goto, invalidateAll } from "$app/navigation";
+  import { goto, refreshAll } from "$app/navigation";
   import type { ManualAsset, NetWorthAccount } from "@finance-app/shared-types";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Label } from "$lib/components/ui/label";
-  import WealthSwitch from "$lib/components/shell/WealthSwitch.svelte";
-  import NetWorthChart from "$lib/components/net-worth/NetWorthChart.svelte";
-  import { httpDeleteAsset, httpPostAsset, httpPutAsset } from "$lib/requests/netWorth";
-  import { accountKind } from "$lib/utils/accounts";
-  import { errorMessage, notify } from "$lib/stores/notifications";
-  import { formatMoney } from "$lib/utils/money";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Label } from "#lib/components/ui/label/index.ts";
+  import WealthSwitch from "#lib/components/shell/WealthSwitch.svelte";
+  import NetWorthChart from "#lib/components/net-worth/NetWorthChart.svelte";
+  import { httpDeleteAsset, httpPostAsset, httpPutAsset } from "#lib/requests/netWorth.ts";
+  import { accountKind } from "#lib/utils/accounts.ts";
+  import { errorMessage, notify } from "#lib/stores/notifications.ts";
+  import { formatMoney } from "#lib/utils/money.ts";
   import type { PageData } from "./$types";
   import type { NetWorthView } from "./+page.server";
 
@@ -28,7 +28,7 @@
     { value: "all", label: "All", long: "Everything" },
   ];
   function setView(view: NetWorthView) {
-    if (view !== data.view) goto(`?range=${view}`, { replaceState: true, noScroll: true, keepFocus: true });
+    if (view !== data.view) goto(`?range=${view}`, { replace: true, reset: false });
   }
 
   // The chart: 1M is the last 31 days of the year the server sent.
@@ -125,7 +125,7 @@
       if (editing) await httpPutAsset(editing.id, body);
       else await httpPostAsset(body);
       dialogOpen = false;
-      await invalidateAll();
+      await refreshAll();
     } catch (error) {
       formError = errorMessage(error);
     } finally {
@@ -139,7 +139,7 @@
     try {
       await httpDeleteAsset(editing.id);
       dialogOpen = false;
-      await invalidateAll();
+      await refreshAll();
     } catch (error) {
       notify(errorMessage(error));
     } finally {

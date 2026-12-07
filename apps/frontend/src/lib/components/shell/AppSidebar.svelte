@@ -4,7 +4,7 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { LogOut } from "lucide-svelte";
-  import { authState, logout } from "$lib/stores/auth";
+  import { authState, logout } from "#lib/stores/auth.ts";
   import Logo from "./Logo.svelte";
   import { sidebarItems, sidebarSecondaryItems } from "./nav";
 

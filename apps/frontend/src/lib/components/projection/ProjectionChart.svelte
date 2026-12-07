@@ -10,7 +10,7 @@
    * the others thinner, the FI target as a dotted line. Labels sit at the line ends, like the
    * Overview's chart, so there's no legend to decode.
    */
-  import { formatMoney } from "$lib/utils/money";
+  import { formatMoney } from "#lib/utils/money.ts";
 
   let {
     series,

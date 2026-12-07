@@ -552,7 +552,7 @@ flowchart LR
 | FIN-NFR-20 | Each IP address shall be limited to 120 requests per minute, and request bodies to 100 KB. | R1 | ✅ |
 | FIN-NFR-21 | Production shall use HTTPS only, with HSTS and security headers (Content-Security-Policy, `X-Content-Type-Options`, `frame-ancestors 'none'`, `Referrer-Policy`). | R1 | 🔲 |
 | FIN-NFR-38 | Payment card details shall be entered only on Stripe's pages, never sent to or stored by the app (PCI DSS SAQ A). The app stores only Stripe's customer and subscription IDs. | R1 | 🔲 |
-| FIN-NFR-22 | Every CI run shall scan dependencies for known vulnerabilities (`cargo audit`, `npm audit`); a release shall have no known high-severity vulnerability. | R1 | 🟡 `audit.yml` runs both on every pull request, on `main` and weekly. `npm audit` reports high-severity advisories in SvelteKit 2 that only SvelteKit 3 fixes. |
+| FIN-NFR-22 | Every CI run shall scan dependencies for known vulnerabilities (`cargo audit`, `npm audit`); a release shall have no known high-severity vulnerability. | R1 | ✅ `audit.yml` runs both on every pull request, on `main` and weekly. The SvelteKit 2 advisories were fixed by moving to SvelteKit 3. |
 
 #### 4.3.5 Privacy and compliance
 
@@ -613,7 +613,7 @@ flowchart LR
 
 | ID | Constraint |
 |---|---|
-| FIN-DC-01 | **Frontend:** SvelteKit 2 and Svelte 5, Vite, Tailwind CSS 4, shadcn-svelte (bits-ui) and chart.js. Pages load their data on the server, in `+page.server.ts`. |
+| FIN-DC-01 | **Frontend:** SvelteKit 3 and Svelte 5, Vite 8, Tailwind CSS 4, shadcn-svelte (bits-ui); charts are hand-drawn SVG. Pages load their data on the server, in `+page.server.ts`. |
 | FIN-DC-02 | **Backend:** Rust with axum, sqlx (queries checked at run time) and tokio, organized as one deployable service with internal modules, not microservices. Background jobs run as tasks inside the backend; there is no message broker. This suits a single developer and can be split later if needed. |
 | FIN-DC-03 | **Data:** PostgreSQL 16 is the only data store. Money is stored as `NUMERIC(14,2)`, never as floating point, and dates as `DATE`. No Redis or NoSQL store. |
 | FIN-DC-04 | **API:** REST and JSON, versioned under `/v1`. Errors are always `{ "message": ... }`. The contract lives in `models.rs`. |
@@ -621,7 +621,7 @@ flowchart LR
 | FIN-DC-06 | **Authentication** uses one-time email codes; no passwords are stored. |
 | FIN-DC-07 | **Single instance:** the rate limiter keeps its counters in memory, so running several backend instances requires moving them to PostgreSQL first. Behind DigitalOcean's load balancer it reads the client's address from `do-connecting-ip` (`CLIENT_IP_HEADER`). |
 | FIN-DC-09 | **Payments** go through Stripe (Checkout, Billing, customer portal, Stripe Tax). The app never handles card numbers. |
-| FIN-DC-08 | **Development environment:** WSL2 (Ubuntu), Docker Desktop for PostgreSQL (port 5433), Rust stable through rustup, Node.js 20 or later, Git. Build output (`CARGO_TARGET_DIR`) is kept outside the synced project folder. |
+| FIN-DC-08 | **Development environment:** WSL2 (Ubuntu), Docker Desktop for PostgreSQL (port 5433), Rust stable through rustup, Node.js 22.17 or later, Git. Build output (`CARGO_TARGET_DIR`) is kept outside the synced project folder. |
 
 ---
 

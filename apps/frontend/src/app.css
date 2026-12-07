@@ -12,7 +12,7 @@
  * Two themes, Day and Night, chosen in Settings (or following the device). New components use
  * the semantic colours below (bg-canvas, bg-panel, text-ink, text-subtle, border-line,
  * bg-data, text-signal...). The shadcn variables map onto the same palette for the primitives
- * in $lib/components/ui.
+ * in src/lib/components/ui.
  */
 @theme inline {
   --font-sans: "Inter", system-ui, sans-serif;

@@ -7,23 +7,23 @@
    * finishes or dismisses it.
    */
   import { untrack } from "svelte";
-  import { goto, invalidateAll } from "$app/navigation";
+  import { goto, refreshAll } from "$app/navigation";
   import { page } from "$app/state";
   import { Check } from "lucide-svelte";
   import type { BankConnectionState, BudgetPlan, FinanceCategory } from "@finance-app/shared-types";
-  import Logo from "$lib/components/shell/Logo.svelte";
-  import BankConnect from "$lib/components/BankConnect.svelte";
-  import EntryFormCard from "$lib/components/EntryFormCard.svelte";
-  import BudgetPlanForm from "$lib/components/BudgetPlanForm.svelte";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { authState, setOnboardingFinished } from "$lib/stores/auth";
-  import { bankError, bankState } from "$lib/stores/banking";
-  import { costs, investmentSettings, revenues } from "$lib/stores/finance.js";
-  import { errorMessage, notify } from "$lib/stores/notifications";
-  import { httpPostCategory } from "$lib/requests/finance";
-  import { emptyBankState } from "$lib/utils/finance-view";
-  import { formatMoney } from "$lib/utils/money";
+  import Logo from "#lib/components/shell/Logo.svelte";
+  import BankConnect from "#lib/components/BankConnect.svelte";
+  import EntryFormCard from "#lib/components/EntryFormCard.svelte";
+  import BudgetPlanForm from "#lib/components/BudgetPlanForm.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { authState, setOnboardingFinished } from "#lib/stores/auth.ts";
+  import { bankError, bankState } from "#lib/stores/banking.ts";
+  import { costs, investmentSettings, revenues } from "#lib/stores/finance.js";
+  import { errorMessage, notify } from "#lib/stores/notifications.ts";
+  import { httpPostCategory } from "#lib/requests/finance.ts";
+  import { emptyBankState } from "#lib/utils/finance-view.ts";
+  import { formatMoney } from "#lib/utils/money.ts";
 
   type StepId = "source" | "categories" | "plan" | "projection";
   const steps: Array<{ id: StepId; label: string }> = [
@@ -57,7 +57,7 @@
   const firstName = $derived(($authState.user?.name ?? "").split(" ")[0]);
 
   function go(id: StepId) {
-    goto(`?step=${id}`, { keepFocus: false, noScroll: false });
+    goto(`?step=${id}`, { reset: true });
   }
   const next = () => (index < steps.length - 1 ? go(steps[index + 1].id) : finish());
   const back = () => index > 0 && go(steps[index - 1].id);
@@ -156,7 +156,7 @@
               {#if bank.connected}
                 <p class="mb-3 flex items-center gap-2 text-sm font-semibold"><Check class="h-4 w-4 text-data" /> {bank.connections?.map((c) => c.institutionName ?? "Bank").join(", ") || "Bank"} connected</p>
               {/if}
-              <BankConnect label={bank.connected ? "Connect another bank" : "Connect with Plaid"} onconnected={() => invalidateAll()} />
+              <BankConnect label={bank.connected ? "Connect another bank" : "Connect with Plaid"} onconnected={() => refreshAll()} />
             </div>
           </section>
 

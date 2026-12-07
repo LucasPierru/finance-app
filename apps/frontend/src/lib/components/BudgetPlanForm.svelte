@@ -1,16 +1,16 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
-  import { httpPostBudgetPlan, httpPutBudgetPlan } from "$lib/requests/budget";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
+  import { httpPostBudgetPlan, httpPutBudgetPlan } from "#lib/requests/budget.ts";
   import { untrack } from "svelte";
   import { Plus, Trash2 } from "lucide-svelte";
   import type { BudgetPlan, FinanceCategory } from "@finance-app/shared-types";
-  import CategorySelect from "$lib/components/CategorySelect.svelte";
-  import { previewSetAside, toMonthly } from "$lib/utils/budget";
-  import { formatCurrency } from "$lib/utils/format";
+  import CategorySelect from "#lib/components/CategorySelect.svelte";
+  import { previewSetAside, toMonthly } from "#lib/utils/budget.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
 
   type Period = "weekly" | "biweekly" | "monthly" | "yearly";
   type Flow = "income" | "expense";

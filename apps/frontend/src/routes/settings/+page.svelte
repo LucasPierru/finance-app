@@ -1,26 +1,26 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import { accountKind } from "$lib/utils/accounts";
+  import { accountKind } from "#lib/utils/accounts.ts";
   import { onMount } from "svelte";
   import { page } from "$app/state";
-  import { costs, investmentSettings, revenues } from "$lib/stores/finance.js";
-  import { BASE_PROJECTION_FIELDS, DEFAULT_INVESTMENT_SETTINGS } from "$lib/utils/investment-settings";
-  import DeleteModal from "$lib/components/DeleteModal.svelte";
-  import BankConnect from "$lib/components/BankConnect.svelte";
+  import { costs, investmentSettings, revenues } from "#lib/stores/finance.js";
+  import { BASE_PROJECTION_FIELDS, DEFAULT_INVESTMENT_SETTINGS } from "#lib/utils/investment-settings.ts";
+  import DeleteModal from "#lib/components/DeleteModal.svelte";
+  import BankConnect from "#lib/components/BankConnect.svelte";
   import {
     bankError,
     bankLoading,
     bankState,
     disconnectBank,
     syncBankData,
-  } from "$lib/stores/banking";
-  import { setTheme, theme, themeOptions } from "$lib/stores/theme";
-  import { Button } from "$lib/components/ui/button";
+  } from "#lib/stores/banking.ts";
+  import { setTheme, theme, themeOptions } from "#lib/stores/theme.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import { LoaderCircle } from "lucide-svelte";
-  import { Input } from "$lib/components/ui/input";
-  import { formatDate } from "$lib/utils/date";
-  import { formatMoney } from "$lib/utils/money";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { formatDate } from "#lib/utils/date.ts";
+  import { formatMoney } from "#lib/utils/money.ts";
 
   function updateSettings() {
     investmentSettings.update((s) => ({ ...s }));

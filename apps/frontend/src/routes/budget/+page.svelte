@@ -3,14 +3,14 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { Button } from "$lib/components/ui/button";
-  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "$lib/utils/finance-view";
-  import { httpDeleteBudgetPlan, httpPutBudgetPlan, httpPutBudgetPlanFavorite } from "$lib/requests/budget";
-  import { Input } from "$lib/components/ui/input";
-  import BudgetPlanForm from "$lib/components/BudgetPlanForm.svelte";
-  import DeleteModal from "$lib/components/DeleteModal.svelte";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import MonthHeader from "$lib/components/shell/MonthHeader.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "#lib/utils/finance-view.ts";
+  import { httpDeleteBudgetPlan, httpPutBudgetPlan, httpPutBudgetPlanFavorite } from "#lib/requests/budget.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import BudgetPlanForm from "#lib/components/BudgetPlanForm.svelte";
+  import DeleteModal from "#lib/components/DeleteModal.svelte";
+  import * as Dialog from "#lib/components/ui/dialog/index.ts";
+  import MonthHeader from "#lib/components/shell/MonthHeader.svelte";
   import type { BudgetPlan, BudgetPlanItem } from "@finance-app/shared-types";
   import {
     itemProgress,
@@ -21,12 +21,12 @@
     isSpendingItem,
     planToBody,
     type CostItem,
-  } from "$lib/utils/budget";
-  import { formatMoney } from "$lib/utils/money";
-  import { lineName, monthClock } from "$lib/utils/overview";
-  import { getMonthKey } from "$lib/utils/date";
+  } from "#lib/utils/budget.ts";
+  import { formatMoney } from "#lib/utils/money.ts";
+  import { lineName, monthClock } from "#lib/utils/overview.ts";
+  import { getMonthKey } from "#lib/utils/date.ts";
   import { Star, X } from "lucide-svelte";
-  import { errorMessage, notify } from "$lib/stores/notifications";
+  import { errorMessage, notify } from "#lib/stores/notifications.ts";
 
   const financeState = $derived(page.data.initialFinanceState ?? emptyFinanceState);
   const bankState = $derived(page.data.initialBankState ?? emptyBankState);
@@ -121,9 +121,9 @@
 
   const toInvest = $derived(planHealth ? planHealth.budgetIncome - planHealth.totalBudget - planHealth.setAside : 0);
   function handleMonthChange(month: string) {
-    const params = new URLSearchParams(page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     params.set("month", month);
-    goto(`?${params}`, { replaceState: false, keepFocus: true });
+    goto(`?${params}`, { reset: false });
   }
 
 

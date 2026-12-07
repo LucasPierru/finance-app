@@ -13,11 +13,11 @@
     updateRevenue,
     updateCost,
     type FinanceItem,
-  } from "$lib/stores/finance.js";
-  import { Button } from "$lib/components/ui/button";
-  import { formatCurrency } from "$lib/utils/format";
-  import { Input } from "$lib/components/ui/input";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
+  } from "#lib/stores/finance.js";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { formatCurrency } from "#lib/utils/format.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
 
   type Variant = "income" | "expense";
 

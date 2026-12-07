@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { addRevenue, addCost, toMonthly, type FinanceItem } from "$lib/stores/finance.js";
-  import { api } from "$lib/requests/api";
-  import { errorMessage, notify } from "$lib/stores/notifications";
-  import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
-  import CategorySelect from "$lib/components/CategorySelect.svelte";
+  import { addRevenue, addCost, toMonthly, type FinanceItem } from "#lib/stores/finance.js";
+  import { api } from "#lib/requests/api.ts";
+  import { errorMessage, notify } from "#lib/stores/notifications.ts";
+  import { Button } from "#lib/components/ui/button/index.ts";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
+  import CategorySelect from "#lib/components/CategorySelect.svelte";
   import type { FinanceCategory } from "@finance-app/shared-types";
 
   type Variant = "income" | "expense";

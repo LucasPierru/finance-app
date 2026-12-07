@@ -1,7 +1,7 @@
 import { api, API_BASE } from './api';
 import type { RegisterProfile, User } from '@finance-app/shared-types';
 
-// These need the raw Response to inspect Set-Cookie headers in $lib/server/auth.ts
+// These need the raw Response to inspect Set-Cookie headers in src/lib/server/auth.ts
 export const httpGetAuthMe = (init?: RequestInit): Promise<Response> =>
   fetch(`${API_BASE}/v1/auth/me`, {
     ...init,

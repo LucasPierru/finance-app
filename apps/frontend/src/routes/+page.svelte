@@ -8,23 +8,23 @@
   import type { BudgetPlan, NetWorth, TransactionSummary } from "@finance-app/shared-types";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import PaceChart from "$lib/components/overview/PaceChart.svelte";
-  import BudgetPaceBar from "$lib/components/overview/BudgetPaceBar.svelte";
-  import { bankState, bankLoading, syncBankData } from "$lib/stores/banking";
-  import { createTransactionRequest } from "$lib/stores/ui";
-  import { authState, setOnboardingFinished } from "$lib/stores/auth";
-  import { errorMessage, notify } from "$lib/stores/notifications";
-  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "$lib/utils/finance-view";
-  import { buildCurrentMonthCosts, type CostItem } from "$lib/utils/budget";
-  import { formatDateLabel, getMonthKey, getPreviousMonthKey } from "$lib/utils/date";
-  import { toDisplayTransaction } from "$lib/utils/home-transactions";
-  import { formatFlowAmount, formatMoney } from "$lib/utils/money";
+  import PaceChart from "#lib/components/overview/PaceChart.svelte";
+  import BudgetPaceBar from "#lib/components/overview/BudgetPaceBar.svelte";
+  import { bankState, bankLoading, syncBankData } from "#lib/stores/banking.ts";
+  import { createTransactionRequest } from "#lib/stores/ui.ts";
+  import { authState, setOnboardingFinished } from "#lib/stores/auth.ts";
+  import { errorMessage, notify } from "#lib/stores/notifications.ts";
+  import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "#lib/utils/finance-view.ts";
+  import { buildCurrentMonthCosts, type CostItem } from "#lib/utils/budget.ts";
+  import { formatDateLabel, getMonthKey, getPreviousMonthKey } from "#lib/utils/date.ts";
+  import { toDisplayTransaction } from "#lib/utils/home-transactions.ts";
+  import { formatFlowAmount, formatMoney } from "#lib/utils/money.ts";
   import {
     budgetLines,
     cumulativeByDay,
     monthClock,
     monthStory,
-  } from "$lib/utils/overview";
+  } from "#lib/utils/overview.ts";
 
   const monthKey = $derived<string>(page.data.txMonth ?? getMonthKey(new Date()));
   const previousKey = $derived(getPreviousMonthKey(monthKey));
@@ -134,7 +134,7 @@
   );
 
   function monthHref(key: string) {
-    const params = new URLSearchParams(page.url.searchParams);
+    const params = new URLSearchParams(page.url.search);
     params.set("month", key);
     return `?${params}`;
   }

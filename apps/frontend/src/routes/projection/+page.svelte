@@ -1,7 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import WealthSwitch from "$lib/components/shell/WealthSwitch.svelte";
+  import WealthSwitch from "#lib/components/shell/WealthSwitch.svelte";
   import { untrack } from "svelte";
   import { page } from "$app/state";
   import {
@@ -9,13 +9,13 @@
     effectiveTotalRevenue,
     effectiveTotalCosts,
     calculateProjection,
-  } from "$lib/stores/finance.js";
-  import type { ProjectionPoint } from "$lib/stores/finance.js";
-  import { Input } from "$lib/components/ui/input";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
-  import { formatMoney } from "$lib/utils/money";
-  import ProjectionChart, { type Series } from "$lib/components/projection/ProjectionChart.svelte";
-  import { planMonthlyExpenses, planMonthlyIncome } from "$lib/utils/budget";
+  } from "#lib/stores/finance.js";
+  import type { ProjectionPoint } from "#lib/stores/finance.js";
+  import { Input } from "#lib/components/ui/input/index.ts";
+  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
+  import { formatMoney } from "#lib/utils/money.ts";
+  import ProjectionChart, { type Series } from "#lib/components/projection/ProjectionChart.svelte";
+  import { planMonthlyExpenses, planMonthlyIncome } from "#lib/utils/budget.ts";
   import type { BudgetPlan } from "@finance-app/shared-types";
   import { AlertTriangle } from "lucide-svelte";
 
