@@ -5,27 +5,18 @@
   import { goto } from "$app/navigation";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { emptyBankState, emptyFinanceState, getEffectiveFinanceView } from "#lib/utils/finance-view.ts";
-  import { httpDeleteBudgetPlan, httpPutBudgetPlan, httpPutBudgetPlanFavorite } from "#lib/requests/budget.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
+  import { httpDeleteBudgetPlan, httpPutBudgetPlanFavorite } from "#lib/requests/budget.ts";
   import BudgetPlanForm from "#lib/components/BudgetPlanForm.svelte";
   import DeleteModal from "#lib/components/DeleteModal.svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.ts";
   import MonthHeader from "#lib/components/shell/MonthHeader.svelte";
-  import type { BudgetPlan, BudgetPlanItem } from "@finance-app/shared-types";
-  import {
-    itemProgress,
-    buildCurrentMonthCosts,
-    buildPlanHealth,
-    formatTargetMonth,
-    isFundItem,
-    isSpendingItem,
-    planToBody,
-    type CostItem,
-  } from "#lib/utils/budget.ts";
+  import type { BudgetPlan, Goal } from "@finance-app/shared-types";
+  import { itemProgress, buildCurrentMonthCosts, buildPlanHealth, type CostItem } from "#lib/utils/budget.ts";
+  import { currentMonthName, goalsBudgetTotal } from "#lib/utils/goals.ts";
+  import BudgetSwitch from "#lib/components/shell/BudgetSwitch.svelte";
   import { formatMoney } from "#lib/utils/money.ts";
   import { lineName, monthClock } from "#lib/utils/overview.ts";
   import { getMonthKey } from "#lib/utils/date.ts";
-  import { inputNumber, type NumberInputValue } from "#lib/utils/number-input.ts";
   import { ChevronDown, Star, X } from "lucide-svelte";
   import PickerSheet from "#lib/components/shell/PickerSheet.svelte";
   import { errorMessage, notify } from "#lib/stores/notifications.ts";
@@ -60,7 +51,11 @@
   // Month navigation
   const isCurrentMonth = $derived(selectedMonth === getMonthKey(new Date()));
 
-  const planHealth = $derived(selectedPlan ? buildPlanHealth(selectedPlan, currentMonthCosts) : null);
+  // Buffer funds and goals are shared by all plans (the Goals page); only the current month counts.
+  const goals = $derived<Goal[]>(page.data.goals ?? []);
+  const goalsThisMonth = $derived(isCurrentMonth ? goals.filter((g) => g.budgetAmount > 0) : []);
+  const goalsTotal = $derived(goalsBudgetTotal(goalsThisMonth));
+  const planHealth = $derived(selectedPlan ? buildPlanHealth(selectedPlan, currentMonthCosts, goalsTotal) : null);
   const clock = $derived(monthClock(selectedMonth));
   const monthName = $derived(new Date(`${selectedMonth}-15`).toLocaleDateString("en-CA", { month: "long" }));
 
@@ -82,7 +77,7 @@
   const lines = $derived.by<Line[]>(() => {
     if (!selectedPlan) return [];
     return selectedPlan.items
-      .filter((item) => isSpendingItem(item) && (item.flow ?? "expense") === "expense")
+      .filter((item) => (item.flow ?? "expense") === "expense")
       .map((item) => {
         const { spent, monthly, over } = itemProgress(item, currentMonthCosts);
         return {
@@ -96,8 +91,7 @@
         };
       });
   });
-  const incomeItems = $derived(selectedPlan ? selectedPlan.items.filter((i) => isSpendingItem(i) && i.flow === "income") : []);
-  const fundItems = $derived(selectedPlan ? selectedPlan.items.filter(isFundItem) : []);
+  const incomeItems = $derived(selectedPlan ? selectedPlan.items.filter((i) => i.flow === "income") : []);
   const linesSpent = $derived(lines.reduce((sum, l) => sum + l.spent, 0));
   const everythingElse = $derived(Math.max((currentMonthSummary?.totalExpenses ?? 0) - linesSpent, 0));
 
@@ -194,44 +188,6 @@
     }
   }
 
-  // "Update saved" dialog for a buffer fund or a savings goal
-  let savedDialogOpen = $state(false);
-  let savedPlan = $state<BudgetPlan | null>(null);
-  let savedItemIndex = $state(-1);
-  let savedValue = $state<NumberInputValue>("");
-  let savedSaving = $state(false);
-  let savedError = $state<string | null>(null);
-  const savedItem = $derived<BudgetPlanItem | null>(savedPlan?.items[savedItemIndex] ?? null);
-
-  function openSavedDialog(plan: BudgetPlan, item: BudgetPlanItem) {
-    savedPlan = plan;
-    savedItemIndex = plan.items.indexOf(item);
-    savedValue = String(item.savedAmount);
-    savedError = null;
-    savedDialogOpen = true;
-  }
-
-  async function saveSavedAmount() {
-    if (!savedPlan || !savedItem) return;
-    const value = inputNumber(savedValue);
-    if (value === null || value < 0) {
-      savedError = "Enter an amount of 0 or more.";
-      return;
-    }
-    const body = planToBody(savedPlan);
-    body.items![savedItemIndex].savedAmount = value;
-    savedSaving = true;
-    try {
-      const plan = await httpPutBudgetPlan(savedPlan.id, body);
-      budgetPlans = budgetPlans.map((p) => (p.id === plan.id ? plan : p));
-      savedDialogOpen = false;
-    } catch (error) {
-      savedError = `It couldn't be saved (${errorMessage(error, "network error")}).`;
-    } finally {
-      savedSaving = false;
-    }
-  }
-
   function openDeleteModal(plan: BudgetPlan) {
     deletingPlan = plan;
     deleteModalOpen = true;
@@ -253,6 +209,7 @@
 </script>
 
 <div class="animate-fade-up flex flex-col gap-5">
+  <BudgetSwitch current="budget" />
   <!-- Phones: "Budget" with the month under it, and the plan on the right; both open a sheet. -->
   <header class="flex items-center justify-between gap-3 md:hidden">
     <div class="min-w-0">
@@ -338,7 +295,7 @@
     <section class="rounded-[10px] border border-line bg-panel px-6 py-12 text-center">
       <h2 class="font-display text-xl font-semibold">No budget yet</h2>
       <p class="mx-auto mt-2 max-w-md text-subtle">
-        A plan sets a monthly amount for each kind of spending, what you put aside for buffers and goals, and what's left to invest.
+        A plan sets a monthly amount for each kind of spending and shows what's left to invest, after what your goals need this month.
       </p>
       <Button size="lg" href="/budget/new" class="mt-5 md:hidden">Make a plan</Button>
       <Button size="lg" onclick={openModal} class="mt-5 hidden md:inline-flex">Make a plan</Button>
@@ -456,7 +413,7 @@
             <dl class="mt-4 space-y-2 border-t border-nav-rule pt-3 text-sm">
               <div class="flex justify-between"><dt class="text-nav-muted">Income in this plan</dt><dd class="tabular">{formatMoney(planHealth.budgetIncome, { bare: true })}</dd></div>
               <div class="flex justify-between"><dt class="text-nav-muted">Spending lines</dt><dd class="tabular">{formatMoney(-planHealth.totalBudget, { bare: true })}</dd></div>
-              <div class="flex justify-between"><dt class="text-nav-muted">Buffers and goals</dt><dd class="tabular">{formatMoney(-planHealth.setAside, { bare: true })}</dd></div>
+              <div class="flex justify-between"><dt class="text-nav-muted">Goals this month</dt><dd class="tabular">{formatMoney(-planHealth.setAside, { bare: true })}</dd></div>
               <div class="flex justify-between border-t border-nav-rule pt-2 font-semibold"><dt>To invest</dt><dd class="tabular">{formatMoney(toInvest, { bare: true })}</dd></div>
             </dl>
             {#if incomeItems.length > 0}
@@ -477,56 +434,27 @@
       </aside>
     </div>
 
-    <section class="rounded-[10px] border border-line bg-panel px-6 py-5 max-md:border-0 max-md:bg-transparent max-md:p-0" aria-labelledby="funds-title">
+    <section class="rounded-[10px] border border-line bg-panel px-6 py-5 max-md:px-4" aria-labelledby="goals-title">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="funds-title" class="font-display text-lg font-semibold max-md:text-xl">
-          Put aside{planHealth && planHealth.setAside > 0 ? ` · ${formatMoney(planHealth.setAside)} / month` : ""}
+        <h2 id="goals-title" class="font-display text-lg font-semibold">
+          Goals{goalsTotal > 0 ? ` · ${formatMoney(goalsTotal)} in ${currentMonthName()}` : ""}
         </h2>
-        <button type="button" onclick={() => openEditModal(selectedPlan)} class="hidden text-sm font-semibold text-data hover:text-ink md:inline">Add a buffer fund or goal</button>
-        <a href="/budget/{selectedPlan.id}/edit" class="text-sm font-semibold text-data hover:text-ink md:hidden" aria-label="Add a buffer fund or goal">Add</a>
+        <a href="/goals" class="text-sm font-semibold text-data hover:text-ink">Open Goals ›</a>
       </div>
-      {#if fundItems.length === 0}
-        <p class="mt-2 text-sm text-subtle">
-          A buffer fund fills up for costs that come back (repairs, dental). A goal saves toward something by a date.
+      {#if !isCurrentMonth}
+        <p class="mt-1 text-sm text-subtle">Goals count in the current month's budget.</p>
+      {:else if goalsThisMonth.length === 0}
+        <p class="mt-1 text-sm text-subtle">
+          {goals.length === 0
+            ? "Buffer funds and savings goals are on the Goals page, shared by all your plans."
+            : "No goal needs money from this month's budget."}
         </p>
       {:else}
-        <ul class="mt-3 grid grid-cols-2 gap-2.5 md:mt-4 md:gap-4 xl:grid-cols-4">
-          {#each fundItems as item (item.id)}
-            {@const target = item.targetAmount ?? 0}
-            {@const share = target > 0 ? Math.min(item.savedAmount / target, 1) : 0}
-            {@const full = target > 0 && item.savedAmount >= target}
-            <!-- Phones: the whole card is the button to update what's saved. -->
-            <li class="md:hidden">
-              <button
-                type="button"
-                onclick={() => openSavedDialog(selectedPlan, item)}
-                class="flex h-full w-full flex-col gap-1.5 rounded-xl bg-panel p-3 text-left active:bg-panel-2"
-                aria-label="{item.name}: {formatMoney(item.savedAmount)} saved of {formatMoney(target)}. Update what's saved"
-              >
-                <span class="text-[13px] text-subtle">
-                  {item.kind === "goal" ? (item.targetDate ? `Goal · ${formatTargetMonth(item.targetDate)}` : "Goal") : "Buffer fund"}
-                </span>
-                <span class="leading-tight font-semibold">{item.name}</span>
-                <span class="h-1.5 w-full rounded-sm bg-track" aria-hidden="true">
-                  <span class="block h-full rounded-sm {full ? 'bg-ink' : 'bg-data'}" style="width: {share * 100}%"></span>
-                </span>
-                <span class="tabular text-[13px]">{formatMoney(item.savedAmount, { bare: true })} of {formatMoney(target, { bare: true })}{full ? " · full" : ""}</span>
-                <span class="text-[13px] font-semibold">{full ? (item.kind === "goal" ? "Saved" : "Paused") : `+${formatMoney(item.setAside, { bare: true })} / month`}</span>
-              </button>
-            </li>
-            <li class="flex min-w-0 flex-col rounded-md border border-line bg-panel-2 p-4 max-md:hidden">
-              <span class="text-[13px] font-medium text-subtle">{item.kind === "goal" ? "Savings goal" : "Buffer fund"}</span>
-              <span class="mt-0.5 font-semibold">{item.name}</span>
-              <span class="tabular mt-1 text-sm">{formatMoney(item.savedAmount, { bare: true })} of {formatMoney(target, { bare: true })}
-                <span class="text-subtle">· {item.kind === "goal" ? (item.targetDate ? `by ${formatTargetMonth(item.targetDate)}` : "no date") : full ? "full" : "ongoing"}</span>
-              </span>
-              <div class="mt-2 h-2 rounded bg-track" aria-hidden="true">
-                <div class="h-full rounded {full ? 'bg-ink' : 'bg-data'}" style="width: {share * 100}%"></div>
-              </div>
-              <div class="mt-3 flex items-center justify-between gap-2 text-sm">
-                <span class="text-subtle">{full ? (item.kind === "goal" ? "Saved" : "Paused, fund is full") : `+${formatMoney(item.setAside)} / month`}</span>
-                <button type="button" onclick={() => openSavedDialog(selectedPlan, item)} class="font-semibold text-data hover:text-ink">Update saved</button>
-              </div>
+        <ul class="mt-2 divide-y divide-rule text-sm">
+          {#each goalsThisMonth as goal (goal.id)}
+            <li class="flex items-baseline justify-between gap-3 py-2">
+              <span class="min-w-0 truncate">{goal.name}{goal.thisMonth !== null ? " · put aside" : ""}</span>
+              <span class="tabular shrink-0">{formatMoney(goal.budgetAmount, { bare: true })}</span>
             </li>
           {/each}
         </ul>
@@ -583,41 +511,3 @@
   </Dialog.Content>
 </Dialog.Root>
 
-
-<!-- Update the amount saved in a buffer fund or savings goal -->
-<Dialog.Root bind:open={savedDialogOpen}>
-  <Dialog.Content class="max-w-sm">
-    <Dialog.Header>
-      <Dialog.Title>Update {savedItem?.name ?? ""}</Dialog.Title>
-      <Dialog.Description>
-        {#if savedItem?.kind === "buffer"}
-          How much is in this fund now? Lower it when you use some of it, raise it when you put money in.
-        {:else}
-          How much have you put aside for this so far?
-        {/if}
-      </Dialog.Description>
-    </Dialog.Header>
-    <form
-      class="space-y-3"
-      onsubmit={(event) => {
-        event.preventDefault();
-        saveSavedAmount();
-      }}
-    >
-      <label class="block space-y-1.5 text-sm font-medium">
-        Saved so far
-        <Input bind:value={savedValue} type="number" min="0" step="0.01" />
-      </label>
-      {#if savedItem?.targetAmount}
-        <p class="text-[13px] text-subtle">Target: {formatMoney(savedItem.targetAmount)}</p>
-      {/if}
-      {#if savedError}
-        <p class="text-sm font-semibold text-signal-text">{savedError}</p>
-      {/if}
-      <Dialog.Footer>
-        <Button type="button" variant="outline" onclick={() => (savedDialogOpen = false)}>Cancel</Button>
-        <Button type="submit" disabled={savedSaving}>{savedSaving ? "Saving…" : "Save"}</Button>
-      </Dialog.Footer>
-    </form>
-  </Dialog.Content>
-</Dialog.Root>

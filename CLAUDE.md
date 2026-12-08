@@ -31,7 +31,7 @@ Database (Docker required): `npm run db:up`, `db:down`, `db:reset` (wipe volume)
 
 ## Backend architecture (`apps/backend`, Rust)
 
-Entry point `src/main.rs` (config, DB pool, server); the router is built in `src/lib.rs::app`. Routes are under `/v1/{auth,budgets,plaid,settings,transactions,user}`; everything except `/v1/auth` and `/health` sits behind the `require_auth` route layer.
+Entry point `src/main.rs` (config, DB pool, server); the router is built in `src/lib.rs::app`. Routes are under `/v1/{auth,assets,budgets,goals,net-worth,plaid,settings,transactions,user}`; everything except `/v1/auth` and `/health` sits behind the `require_auth` route layer.
 
 Layers (top → bottom):
 
@@ -46,6 +46,8 @@ Other modules: `config.rs` (env), `error.rs` (`AppError`/`AppResult`), `extract.
 **Errors**: return `AppError::bad_request/unauthorized/not_found/new(status, msg)`; any other error converts via `?` into `AppError::Internal`, which is logged and returned as a generic 500. Responses are always `{ "message": ... }`.
 
 **Auth**: passwordless email OTP. `POST /v1/auth/request-code` → `POST /v1/auth/verify-code` → access+refresh JWT pair set as `HttpOnly` cookies. Handlers take `CurrentUser`, which accepts the cookie or `Authorization: Bearer`. Refresh tokens are stored hashed; each refresh rotates them. Without SMTP settings, codes are printed to the console.
+
+**Goals**: buffer funds and savings goals (`goals`, `goal_check_ins`) belong to the user, not to a budget plan. What each needs this month (`repositories/goals.rs::monthly_need`) comes from what was saved before this month's check-in, so answering doesn't move it; the budget takes out `budgetAmount` (the answer, else the need) for the current month only.
 
 **Categories**: `user_id IS NULL` rows are the shared defaults; any other row is private to its user. Every category query must be scoped to the defaults plus the current user's own (see `repositories/categories.rs`, `check_usable` for ids coming from requests).
 
@@ -78,7 +80,7 @@ Route-specific request helpers in `#lib/requests/{auth,budget,finance,plaid,tran
 
 **Design system (redesign, direction A "Ice and ink")**: colours are tokens in `src/app.css` with two themes, Day and Night (`data-theme`, chosen in Settings or following the device, see `#lib/stores/theme.ts`). Use the semantic classes (`bg-canvas`, `bg-panel`, `text-ink`, `text-subtle`, `border-line`, `bg-data`, `bg-signal`/`text-signal-text`), never hard-coded colours. Pink (`signal`) only marks what needs attention (over budget, a bank error). Amounts are ink with a sign, not red/green: format them with `#lib/utils/money.ts`. Fonts: Space Grotesk (`font-display`) for titles and key figures, Inter for text. Page headings with a month use `shell/MonthHeader.svelte`; charts are SVG components (`overview/PaceChart`, `projection/ProjectionChart`) with HTML labels, not a chart library.
 
-**Phones** (below `md`, with the tab bar of `shell/MobileTabBar.svelte`): follow the mobile artboards of the design canvas. Choices open as bottom sheets, not dropdowns: `shell/PickerSheet.svelte` for a list (month, plan), and `app.css` turns every bits-ui select and popover into a bottom sheet and every dialog into one docked at the bottom. Inside a `Drawer` (e.g. the transaction sheets) use chips instead of a select or popover, since tapping a dropdown outside the drawer closes it. Inputs stay at 16px (no iOS zoom). The app is installable: `static/manifest.webmanifest` and icons, meta tags in `src/app.html`; `theme.ts` keeps `theme-color` in step with Day/Night.
+**Phones** (below `md`, with the tab bar of `shell/MobileTabBar.svelte`): follow the mobile artboards of the design canvas. The tab bar has five tabs: Budget also holds Goals (`shell/BudgetSwitch.svelte`) and Wealth holds net worth and the projection (`shell/WealthSwitch.svelte`). Choices open as bottom sheets, not dropdowns: `shell/PickerSheet.svelte` for a list (month, plan), and `app.css` turns every bits-ui select and popover into a bottom sheet and every dialog into one docked at the bottom. Inside a `Drawer` (e.g. the transaction sheets) use chips instead of a select or popover, since tapping a dropdown outside the drawer closes it. Inputs stay at 16px (no iOS zoom). The app is installable: `static/manifest.webmanifest` and icons, meta tags in `src/app.html`; `theme.ts` keeps `theme-color` in step with Day/Night.
 
 ## Shared types
 

@@ -186,7 +186,9 @@ export type CombinedTransactionSummary = { current: TransactionSummary, previous
 
 export type PagedTransactionsResult = { transactions: Array<BankTransaction>, total: number, page: number, pageSize: number, totalPages: number, };
 
-export type BudgetItemKind = "spending" | "buffer" | "goal";
+export type GoalKind = "buffer" | "goal";
+
+export type GoalStatus = "active" | "full" | "done";
 
 export type Budget = { id: string, name: string, categoryId: string | null, categoryName: string | null, amount: number, period: BudgetPeriod, };
 
@@ -194,46 +196,69 @@ export type CreateBudgetBody = { name?: string, categoryId?: string | null, amou
 
 export type BudgetPlanItem = { id: string, planId: string, categoryId: string | null, categoryName: string | null, subCategoryId: string | null, subCategoryName: string | null, 
 /**
- * Spending: the limit (or expected income) per period. Buffer: the monthly contribution.
- * Goal: not used (see `set_aside`).
+ * The limit (or expected income) per period.
  */
-amount: number, period: FinanceFrequency, flow: FinanceEntryType, kind: BudgetItemKind, 
-/**
- * The fund's or goal's name ("Small repairs", "MacBook Pro"); null for spending lines.
- */
-name: string | null, 
-/**
- * Buffer and goal: the amount to reach.
- */
-targetAmount: number | null, 
-/**
- * Buffer and goal: what is already put aside, kept up to date by the user.
- */
-savedAmount: number, 
-/**
- * Goal: the month to have the money by, as `YYYY-MM-DD` (the first of the month).
- */
-targetDate: string | null, 
-/**
- * Set by the server: what to put aside this month. Buffer: the contribution, capped at
- * what is missing, 0 once full. Goal: what is missing spread over the months left.
- * Always 0 for spending lines.
- */
-setAside: number, };
+amount: number, period: FinanceFrequency, flow: FinanceEntryType, };
 
 export type BudgetPlan = { id: string, name: string, isFavorite: boolean, items: Array<BudgetPlanItem>, };
 
-export type BudgetPlanItemInput = { categoryId?: string | null, subCategoryId?: string | null, amount?: number, period?: FinanceFrequency, flow?: FinanceEntryType, 
-/**
- * Defaults to `spending`.
- */
-kind?: BudgetItemKind, name?: string | null, targetAmount?: number | null, savedAmount?: number | null, 
-/**
- * `YYYY-MM` or `YYYY-MM-DD`; stored as the first of that month.
- */
-targetDate?: string | null, };
+export type BudgetPlanItemInput = { categoryId?: string | null, subCategoryId?: string | null, amount?: number, period?: FinanceFrequency, flow?: FinanceEntryType, };
 
 export type CreateBudgetPlanBody = { name?: string, items?: Array<BudgetPlanItemInput>, };
+
+export type GoalCheckIn = { 
+/**
+ * `YYYY-MM`.
+ */
+month: string, amount: number, };
+
+export type Goal = { id: string, kind: GoalKind, name: string, targetAmount: number, savedAmount: number, 
+/**
+ * Buffers: the monthly contribution.
+ */
+monthlyAmount: number | null, 
+/**
+ * Goals: the month to have the money by, as `YYYY-MM-DD` (the first of the month).
+ */
+targetDate: string | null, 
+/**
+ * Whether the monthly amount is taken out of the budget's income.
+ */
+countsInBudget: boolean, status: GoalStatus, 
+/**
+ * What to put aside this month, from what was saved before it. Buffer: the contribution,
+ * capped at what is missing. Goal: what is missing spread over the months left.
+ */
+monthlyNeed: number, 
+/**
+ * This month's check-in answer, if given.
+ */
+thisMonth: number | null, 
+/**
+ * What the budget sets aside for it this month: the answer if given, else the need.
+ * 0 when it doesn't count in the budget.
+ */
+budgetAmount: number, 
+/**
+ * Check-in answers, newest first (the last 12 months).
+ */
+checkIns: Array<GoalCheckIn>, };
+
+export type SaveGoalBody = { kind?: GoalKind, name?: string, targetAmount?: number, savedAmount?: number, 
+/**
+ * Buffers: the monthly contribution.
+ */
+monthlyAmount?: number | null, 
+/**
+ * Goals: `YYYY-MM` or `YYYY-MM-DD`; stored as the first of that month.
+ */
+targetDate?: string | null, 
+/**
+ * Defaults to true.
+ */
+countsInBudget?: boolean, };
+
+export type GoalCheckInBody = { amount?: number, };
 
 export type NetWorthAccount = { accountId: string, name: string, institutionName: string | null, mask: string | null, 
 /**

@@ -16,6 +16,7 @@
   import { formatMoney } from "#lib/utils/money.ts";
   import ProjectionChart, { type Series } from "#lib/components/projection/ProjectionChart.svelte";
   import { planMonthlyExpenses, planMonthlyIncome } from "#lib/utils/budget.ts";
+  import { goalsBudgetTotal } from "#lib/utils/goals.ts";
   import type { BudgetPlan } from "@finance-app/shared-types";
   import { AlertTriangle } from "lucide-svelte";
 
@@ -45,8 +46,9 @@
   const selectedPlan = $derived(budgetPlans.find((p) => p.id === selectedPlanId) ?? null);
 
   const budgetMonthlyIncome = $derived(selectedPlan ? planMonthlyIncome(selectedPlan) : 0);
-  // Money set aside for buffers and goals will be spent, so it isn't invested.
-  const budgetMonthlyExpenses = $derived(selectedPlan ? planMonthlyExpenses(selectedPlan) : 0);
+  // Money set aside for buffers and goals this month will be spent, so it isn't invested.
+  const goalsThisMonth = $derived(goalsBudgetTotal(page.data.goals ?? []));
+  const budgetMonthlyExpenses = $derived(selectedPlan ? planMonthlyExpenses(selectedPlan) + goalsThisMonth : 0);
 
   const activeRevenue = $derived(selectedPlan ? budgetMonthlyIncome : $effectiveTotalRevenue);
   const activeCosts = $derived(selectedPlan ? budgetMonthlyExpenses : $effectiveTotalCosts);
@@ -208,7 +210,9 @@
           {/if}
           <p class="tabular font-display text-2xl font-semibold">{formatMoney(activeSurplus)} <span class="font-sans text-sm font-normal text-subtle">a month</span></p>
           {#if selectedPlan}
-            <p class="text-[13px] text-subtle">{formatMoney(budgetMonthlyIncome)} in, {formatMoney(budgetMonthlyExpenses)} planned out.</p>
+            <p class="text-[13px] text-subtle">
+              {formatMoney(budgetMonthlyIncome)} in, {formatMoney(budgetMonthlyExpenses)} planned out{goalsThisMonth > 0 ? `, including ${formatMoney(goalsThisMonth)} for goals this month` : ""}.
+            </p>
           {/if}
         </div>
 

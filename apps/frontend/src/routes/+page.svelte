@@ -5,7 +5,8 @@
    * Overview (design direction A, "Ice and ink"): the month's finding first, then the figures,
    * the pace chart, net worth, what needs attention, the budget and the latest transactions.
    */
-  import type { BudgetPlan, NetWorth, TransactionSummary } from "@finance-app/shared-types";
+  import type { BudgetPlan, Goal, NetWorth, TransactionSummary } from "@finance-app/shared-types";
+  import CheckInCard from "#lib/components/goals/CheckInCard.svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import PaceChart from "#lib/components/overview/PaceChart.svelte";
@@ -27,6 +28,9 @@
     monthStory,
     unbudgetedByCategory,
   } from "#lib/utils/overview.ts";
+
+  // Buffer funds and goals, for this month's check-in.
+  let goals = $state<Goal[]>(page.data.goals ?? []);
 
   const monthKey = $derived<string>(page.data.txMonth ?? getMonthKey(new Date()));
   const previousKey = $derived(getPreviousMonthKey(monthKey));
@@ -276,6 +280,10 @@
         </div>
       {/if}
     </div>
+  {/if}
+
+  {#if clock.isCurrent}
+    <CheckInCard goals={goals} onchange={(goal) => (goals = goals.map((g) => (g.id === goal.id ? goal : g)))} />
   {/if}
 
   <div class="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
