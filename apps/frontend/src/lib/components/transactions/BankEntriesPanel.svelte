@@ -8,6 +8,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.ts";
   import { Search, X, ArrowUpDown, ArrowUp, ArrowDown, ChevronDown, Calendar as CalendarIcon } from "lucide-svelte";
   import CategorySelect from "#lib/components/CategorySelect.svelte";
+  import { categoryIcon } from "#lib/utils/category-icons.ts";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import * as Drawer from "#lib/components/ui/drawer/index.ts";
   import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
@@ -333,28 +334,7 @@
 
   let editSelectedValue = $state("");
 
-  function handleCategorySelect(value: string) {
-    editSelectedValue = value;
-    if (!value) {
-      editCategoryId = "";
-      editSubCategoryId = "";
-      return;
-    }
-    let foundParent: string | null = null;
-    for (const cat of categories) {
-      if (cat.subCategories.some((s) => s.id === value)) {
-        foundParent = cat.id;
-        break;
-      }
-    }
-    if (foundParent) {
-      editCategoryId = foundParent;
-      editSubCategoryId = value;
-    } else {
-      editCategoryId = value;
-      editSubCategoryId = "";
-    }
-  }
+
 
   function openEditModal(tx: TransactionItem) {
     modalTx = tx;
@@ -365,7 +345,6 @@
     editFlow = tx.flow;
     editIsInternal = tx.isInternal ?? false;
     applyToSimilar = false;
-    showAllCategories = false;
   }
 
   function openDeleteModal(tx: TransactionItem) {
@@ -393,26 +372,13 @@
   const lastShown = $derived(Math.min(serverPage * pageSize, serverTotal));
   const listMode = $derived(mode !== "recurring");
 
-  // Category chips in the edit panel: the chosen one, then the ones used most on this page.
-  let showAllCategories = $state(false);
-  const suggestedCategories = $derived.by(() => {
-    const counts = new Map<string, number>();
-    for (const tx of transactions) {
-      const id = tx.categoryId;
-      if (id && tx.flow === editFlow) counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-    const ranked = editFlowCategories
-      .filter((c) => c.id !== editCategoryId)
-      .sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0));
-    const chosen = editFlowCategories.find((c) => c.id === editCategoryId);
-    return [...(chosen ? [chosen] : []), ...ranked].slice(0, 4);
-  });
-  const editSubCategories = $derived(categories.find((c) => c.id === editCategoryId)?.subCategories ?? []);
-  function pickCategory(id: string) {
-    editCategoryId = id;
-    editSubCategoryId = "";
-    editSelectedValue = id;
+  /** The field's value is a category or a sub-category id. */
+  function setEditCategory(value: string) {
+    const parent = categories.find((c) => c.subCategories.some((sc) => sc.id === value));
+    editCategoryId = parent ? parent.id : value;
+    editSubCategoryId = parent ? value : "";
   }
+
   // Same merchant on this page, for the "similar" note.
   const similarOnPage = $derived(
     modalTx?.merchantKey
@@ -656,7 +622,8 @@
                     {#if needsCategory(tx)}
                       <span class="rounded-full border border-signal-line bg-signal-soft px-2 font-semibold whitespace-nowrap text-signal-text">Needs a category</span>
                     {:else}
-                      <span class="truncate {leftOut(tx) ? 'italic' : ''}">· {categoryText(tx)}</span>
+                      {@const Icon = categoryIcon(tx.subCategoryName ?? tx.resolvedCategory, tx.resolvedCategory)}
+                      <span class="flex min-w-0 items-center gap-1 {leftOut(tx) ? 'italic' : ''}">·{#if !leftOut(tx)}<Icon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{/if}<span class="truncate">{categoryText(tx)}</span></span>
                     {/if}
                   </span>
                   {#if account || tx.pending}
@@ -667,7 +634,11 @@
                   {#if needsCategory(tx)}
                     <span class="inline-block rounded-full border border-signal-line bg-signal-soft px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap text-signal-text">Needs a category</span>
                   {:else}
-                    <span class="block truncate text-sm {leftOut(tx) ? 'text-subtle italic' : ''}">{categoryText(tx)}</span>
+                    {@const Icon = categoryIcon(tx.subCategoryName ?? tx.resolvedCategory, tx.resolvedCategory)}
+                    <span class="flex min-w-0 items-center gap-1.5 text-sm {leftOut(tx) ? 'text-subtle italic' : ''}">
+                      {#if !leftOut(tx)}<Icon class="h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />{/if}
+                      <span class="truncate">{categoryText(tx)}</span>
+                    </span>
                   {/if}
                 </span>
                 <span class="tabular text-right font-medium whitespace-nowrap {leftOut(tx) ? 'text-subtle' : ''}">
@@ -829,96 +800,30 @@
       <Input class="h-11" type="number" min="0" step="0.01" placeholder="0.00" bind:value={createAmount} />
     </div>
     <div class="flex flex-col gap-1.5">
-      <Label>Category</Label>
-      {#if isMobile}
-        {@render choiceChips("Category", [{ id: "", name: "None" }, ...createFlowCategories], createCategoryId, handleCreateCategorySelect)}
-        {@const subs = createFlowCategories.find((c) => c.id === createCategoryId)?.subCategories ?? []}
-        {#if subs.length > 0}
-          <span class="mt-1.5 text-sm font-medium">Sub-category</span>
-          {@render choiceChips("Sub-category", [{ id: "", name: "None" }, ...subs], createSubCategoryId, (id) => handleCreateCategorySelect(id || createCategoryId))}
-        {/if}
-      {:else}
-        <CategorySelect
-          categories={createFlowCategories}
-          bind:value={createSelectedValue}
-          placeholder="No category"
-          onchange={handleCreateCategorySelect}
-          class="h-11"
-        />
-      {/if}
+      <span class="text-sm font-medium">Category</span>
+      <CategorySelect categories={createFlowCategories} bind:value={createSelectedValue} placeholder="No category" onchange={handleCreateCategorySelect} />
     </div>
-  </div>
-{/snippet}
-
-<!-- Phones: tap targets in place of dropdowns (a dropdown opened inside a sheet would close it). -->
-{#snippet choiceChips(label: string, options: { id: string; name: string }[], selected: string, onpick: (id: string) => void)}
-  <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
-    {#each options as option (option.id)}
-      {@const on = option.id === selected}
-      <button
-        type="button"
-        role="radio"
-        aria-checked={on}
-        onclick={() => onpick(option.id)}
-        class="min-h-10 rounded-full px-3.5 text-[15px] active:opacity-70 {on ? 'bg-ink font-medium text-canvas' : 'border border-control bg-panel'}"
-      >{option.name}</button>
-    {/each}
   </div>
 {/snippet}
 
 {#snippet editFormBody()}
-  <div>
-    <span class="mb-2 block text-sm font-medium" id="edit-cat-label">Category</span>
-    <div class="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2" role="radiogroup" aria-labelledby="edit-cat-label">
-      {#each suggestedCategories as cat (cat.id)}
-        {@const on = editCategoryId === cat.id}
-        <button type="button" role="radio" aria-checked={on} onclick={() => pickCategory(cat.id)}
-          class="rounded-full px-3 py-2 text-sm max-md:min-h-12 max-md:rounded-[10px] max-md:text-left max-md:text-[15px] {on ? 'bg-ink font-medium text-canvas max-md:border-2 max-md:border-ink max-md:bg-panel-2 max-md:font-semibold max-md:text-ink' : 'border border-control hover:bg-panel-2'}">{cat.name}<span class="max-md:hidden">{on ? " ✓" : ""}</span></button>
+  <div class="flex flex-col gap-1.5">
+    <span class="text-sm font-medium" id="edit-type-label">Type</span>
+    <div class="flex h-11 overflow-hidden rounded-md border border-control" role="radiogroup" aria-labelledby="edit-type-label">
+      {#each [{ v: "expense", l: "Expense" }, { v: "income", l: "Income" }] as opt (opt.v)}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={editFlow === opt.v}
+          onclick={() => { if (editFlow !== opt.v) { editFlow = opt.v as "income" | "expense"; editCategoryId = ""; editSubCategoryId = ""; editSelectedValue = ""; } }}
+          class="flex-1 {editFlow === opt.v ? 'bg-panel-2 font-semibold text-ink' : 'text-subtle hover:text-ink'}"
+        >{opt.l}</button>
       {/each}
-      <button type="button" onclick={() => (showAllCategories = !showAllCategories)} aria-expanded={showAllCategories}
-        class="rounded-full border border-dashed border-control px-3 py-2 text-sm text-data hover:bg-panel-2 max-md:min-h-12 max-md:rounded-[10px] max-md:text-left max-md:text-[15px]">All categories…</button>
     </div>
-    {#if showAllCategories}
-      <div class="mt-2.5">
-        {#if isMobile}
-          {@render choiceChips("All categories", editFlowCategories, editCategoryId, (id) => { pickCategory(id); showAllCategories = false; })}
-        {:else}
-          <CategorySelect categories={editFlowCategories} bind:value={editSelectedValue} placeholder="Choose a category" onchange={handleCategorySelect} class="h-11" />
-        {/if}
-      </div>
-    {/if}
   </div>
-  <div class="flex flex-wrap gap-3">
-    {#if editSubCategories.length > 0}
-      <div class="flex min-w-0 flex-[1_1_140px] flex-col gap-1.5 max-md:basis-full">
-        <Label>Sub-category</Label>
-        {#if isMobile}
-          {@render choiceChips("Sub-category", [{ id: "", name: "None" }, ...editSubCategories], editSubCategoryId, (id) => { editSubCategoryId = id; editSelectedValue = id || editCategoryId; })}
-        {:else}
-        <Select type="single" value={editSubCategoryId} onValueChange={(v) => { editSubCategoryId = v; editSelectedValue = v || editCategoryId; }}>
-          <SelectTrigger class="!h-11 w-full border-control">{editSubCategories.find((sc) => sc.id === editSubCategoryId)?.name ?? "None"}</SelectTrigger>
-          <SelectContent>
-            <SelectItem value="" label="None" />
-            {#each editSubCategories as sub (sub.id)}<SelectItem value={sub.id} label={sub.name} />{/each}
-          </SelectContent>
-        </Select>
-        {/if}
-      </div>
-    {/if}
-    <div class="flex min-w-0 flex-[1_1_140px] flex-col gap-1.5">
-      <span class="text-sm font-medium" id="edit-type-label">Type</span>
-      <div class="flex h-11 overflow-hidden rounded-md border border-control" role="radiogroup" aria-labelledby="edit-type-label">
-        {#each [{ v: "expense", l: "Expense" }, { v: "income", l: "Income" }] as opt (opt.v)}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={editFlow === opt.v}
-            onclick={() => { if (editFlow !== opt.v) { editFlow = opt.v as "income" | "expense"; editCategoryId = ""; editSubCategoryId = ""; editSelectedValue = ""; } }}
-            class="flex-1 {editFlow === opt.v ? 'bg-panel-2 font-semibold text-ink' : 'text-subtle hover:text-ink'}"
-          >{opt.l}</button>
-        {/each}
-      </div>
-    </div>
+  <div class="flex flex-col gap-1.5">
+    <span class="text-sm font-medium">Category</span>
+    <CategorySelect categories={editFlowCategories} bind:value={editSelectedValue} onchange={setEditCategory} />
   </div>
   <label class="flex cursor-pointer items-center gap-2.5 text-sm">
     <Checkbox bind:checked={editIsInternal} class="size-5 shrink-0" />
