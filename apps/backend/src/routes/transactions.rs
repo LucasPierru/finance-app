@@ -4,14 +4,14 @@ use axum::extract::{Path, Query, State};
 use axum::http::header::CACHE_CONTROL;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, put};
+use axum::routing::{delete as delete_route, get, patch, put};
 use axum::{Json, Router};
 
 use crate::error::AppResult;
 use crate::extract::{CurrentUser, JsonBody};
 use crate::models::{
-    CombinedTransactionSummary, CreateCategoryBody, CreateEntryBody, CreateManualTransactionBody,
-    FinanceEntryType, ReplaceEntriesBody, UpdateTransactionBody,
+    CategoryRule, CombinedTransactionSummary, CreateCategoryBody, CreateEntryBody,
+    CreateManualTransactionBody, FinanceEntryType, ReplaceEntriesBody, UpdateTransactionBody,
 };
 use crate::services::{finance, is_month_key, transactions};
 use crate::state::AppState;
@@ -26,6 +26,8 @@ pub fn router() -> Router<AppState> {
         .route("/entries", get(list_entries).post(add_entry))
         .route("/revenues", put(replace_revenues))
         .route("/costs", put(replace_costs))
+        .route("/rules", get(list_rules))
+        .route("/rules/{id}", delete_route(delete_rule))
         .route("/{id}", patch(update).delete(delete))
 }
 
@@ -109,6 +111,23 @@ async fn delete(
     Path(id): Path<String>,
 ) -> AppResult<StatusCode> {
     transactions::delete(&state, user.id(), &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The rules saved by "Also change similar transactions".
+async fn list_rules(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> AppResult<Json<Vec<CategoryRule>>> {
+    Ok(Json(transactions::list_rules(&state, user.id()).await?))
+}
+
+async fn delete_rule(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> AppResult<StatusCode> {
+    transactions::delete_rule(&state, user.id(), &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

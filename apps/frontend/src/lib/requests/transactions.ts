@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { BankTransaction, CombinedTransactionSummary, CreateManualTransactionBody, PagedTransactionsResult, TransactionSummary, UpdateTransactionBody } from '@finance-app/shared-types';
+import type { BankTransaction, CategoryRule, CombinedTransactionSummary, CreateManualTransactionBody, PagedTransactionsResult, TransactionSummary, UpdateTransactionBody } from '@finance-app/shared-types';
 
 export const httpGetTransactions = (params: URLSearchParams, headers?: HeadersInit): Promise<PagedTransactionsResult | null> =>
   api.get<PagedTransactionsResult>(`/v1/transactions?${params}`, { headers }).catch(() => null);
@@ -20,3 +20,9 @@ export const httpPatchTransaction = <T = BankTransaction>(id: string, body: Upda
 
 export const httpDeleteTransaction = (id: string): Promise<void> =>
   api.delete(`/v1/transactions/${id}`);
+
+export const httpGetCategoryRules = (headers?: HeadersInit): Promise<CategoryRule[] | null> =>
+  api.get<CategoryRule[]>('/v1/transactions/rules', { headers }).catch(() => null);
+
+export const httpDeleteCategoryRule = (id: string): Promise<void> =>
+  api.delete(`/v1/transactions/rules/${id}`);

@@ -312,6 +312,22 @@ pub struct FinanceCategory {
     pub sub_categories: Vec<SubCategory>,
 }
 
+/// Saved by "Also change similar transactions": transactions that arrive later from a merchant
+/// similar to `merchant` get this category, sub-category, flow and transfer flag.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryRule {
+    pub id: String,
+    pub merchant: String,
+    pub category_id: Option<String>,
+    pub category_name: Option<String>,
+    pub sub_category_id: Option<String>,
+    pub sub_category_name: Option<String>,
+    /// None keeps what the bank says.
+    pub flow: Option<FinanceEntryType>,
+    pub is_internal: Option<bool>,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FinanceItemInput {
@@ -574,7 +590,8 @@ pub struct UpdateTransactionBody {
     pub flow: Option<FinanceEntryType>,
     #[ts(optional)]
     pub is_internal: Option<bool>,
-    /// When true, apply the same category/flow/isInternal/subCategoryId to similar transactions using fuzzy name matching.
+    /// When true, apply the same category/flow/isInternal/subCategoryId to similar transactions using fuzzy name matching,
+    /// and save it as a rule for transactions from that merchant that arrive later.
     #[ts(optional)]
     pub apply_to_similar: Option<bool>,
 }
@@ -887,6 +904,7 @@ pub fn typescript_bindings() -> String {
         LogoutBody,
         SubCategory,
         FinanceCategory,
+        CategoryRule,
         FinanceItemInput,
         FinanceItem,
         FinanceEntry,

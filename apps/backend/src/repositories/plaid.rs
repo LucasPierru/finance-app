@@ -279,9 +279,11 @@ pub async fn save_snapshot(
         .execute(&mut *tx)
         .await?;
 
-    if !snapshot.transactions.is_empty() {
-        upsert_transactions(&mut tx, user_id, snapshot.transactions).await?;
-    }
+    let new_ids = if snapshot.transactions.is_empty() {
+        Vec::new()
+    } else {
+        upsert_transactions(&mut tx, user_id, snapshot.transactions).await?
+    };
 
     if !snapshot.removed_transaction_ids.is_empty() {
         sqlx::query(
@@ -313,17 +315,20 @@ pub async fn save_snapshot(
 
     tx.commit().await?;
 
-    // Outside the transaction so a failure here doesn't undo the sync itself.
+    // Outside the transaction so a failure here doesn't undo the sync itself. The user's rules
+    // come first; the automatic guesses only fill what is still uncategorized.
+    super::category_rules::apply_to_new(db, user_id, &new_ids).await?;
     auto_categorize(db, user_id).await
 }
 
 /// Inserts or updates many transactions with one statement, one array per column.
 /// `flow` and `category_id` are only set on insert, so the user's own choices are kept.
+/// Returns the ids of the transactions that were new.
 async fn upsert_transactions(
     tx: &mut sqlx::PgConnection,
     user_id: &str,
     transactions: &[BankTransaction],
-) -> AppResult<()> {
+) -> AppResult<Vec<String>> {
     let ids: Vec<&str> = transactions
         .iter()
         .map(|t| t.transaction_id.as_str())
@@ -355,7 +360,7 @@ async fn upsert_transactions(
         .map(|t| t.personal_finance_category_detailed.as_deref())
         .collect();
 
-    sqlx::query(
+    let rows: Vec<(String, bool)> = sqlx::query_as(
         "INSERT INTO transactions (
            id, user_id, source, flow, name, amount, date, account_id, merchant_name, iso_currency_code,
            plaid_category, pending, personal_finance_category, personal_finance_category_detailed
@@ -379,7 +384,8 @@ async fn upsert_transactions(
            pending = EXCLUDED.pending,
            personal_finance_category = EXCLUDED.personal_finance_category,
            personal_finance_category_detailed = EXCLUDED.personal_finance_category_detailed,
-           updated_at = NOW()",
+           updated_at = NOW()
+         RETURNING id, (xmax = 0) AS inserted",
     )
     .bind(user_id)
     .bind(&ids)
@@ -394,9 +400,12 @@ async fn upsert_transactions(
     .bind(&pending)
     .bind(&pfc)
     .bind(&pfc_detailed)
-    .execute(tx)
+    .fetch_all(tx)
     .await?;
-    Ok(())
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, inserted)| inserted.then_some(id))
+        .collect())
 }
 
 /// Gives a category to synced transactions that have none, never touching ones that already do:

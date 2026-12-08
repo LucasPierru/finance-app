@@ -4,11 +4,12 @@ use chrono::NaiveDate;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    BankTransaction, CreateManualTransactionBody, FinanceEntryType, PagedTransactionsResult,
-    SortBy, SortDir, TransactionFilters, TransactionSummary, UpdateTransactionBody,
+    BankTransaction, CategoryRule, CreateManualTransactionBody, FinanceEntryType,
+    PagedTransactionsResult, SortBy, SortDir, TransactionFilters, TransactionSummary,
+    UpdateTransactionBody,
 };
-use crate::repositories::categories;
 use crate::repositories::transactions::{self, NewManualTransaction, TransactionOverride};
+use crate::repositories::{categories, category_rules};
 use crate::state::AppState;
 
 use super::is_month_key;
@@ -136,8 +137,17 @@ pub async fn update(
     };
     if body.apply_to_similar == Some(true) {
         transactions::update_similar(&state.db, user_id, id, &change).await?;
+        category_rules::save_from_transaction(&state.db, user_id, id, &change).await?;
     }
     transactions::update_override(&state.db, user_id, id, &change).await
+}
+
+pub async fn list_rules(state: &AppState, user_id: &str) -> AppResult<Vec<CategoryRule>> {
+    category_rules::list(&state.db, user_id).await
+}
+
+pub async fn delete_rule(state: &AppState, user_id: &str, id: &str) -> AppResult<()> {
+    category_rules::delete(&state.db, user_id, id).await
 }
 
 pub async fn delete(state: &AppState, user_id: &str, id: &str) -> AppResult<()> {

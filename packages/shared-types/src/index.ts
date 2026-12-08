@@ -39,6 +39,12 @@ export type SubCategory = { id: string, categoryId: string, type: FinanceEntryTy
 
 export type FinanceCategory = { id: string, type: FinanceEntryType, name: string, keywords: Array<string>, subCategories: Array<SubCategory>, };
 
+export type CategoryRule = { id: string, merchant: string, categoryId: string | null, categoryName: string | null, subCategoryId: string | null, subCategoryName: string | null, 
+/**
+ * None keeps what the bank says.
+ */
+flow: FinanceEntryType | null, isInternal: boolean | null, };
+
 export type FinanceItemInput = { id: string, name: string, categoryId?: string, categoryName?: string, amount: number, rawAmount: string, frequency: FinanceFrequency, };
 
 export type FinanceItem = { id: string, name: string, categoryId: string, categoryName: string, amount: number, rawAmount: string, frequency: FinanceFrequency, };
@@ -108,7 +114,8 @@ export type CreateManualTransactionBody = { name?: string, date?: string, amount
 
 export type UpdateTransactionBody = { categoryId?: string | null, subCategoryId?: string | null, flow?: FinanceEntryType, isInternal?: boolean, 
 /**
- * When true, apply the same category/flow/isInternal/subCategoryId to similar transactions using fuzzy name matching.
+ * When true, apply the same category/flow/isInternal/subCategoryId to similar transactions using fuzzy name matching,
+ * and save it as a rule for transactions from that merchant that arrive later.
  */
 applyToSimilar?: boolean, };
 

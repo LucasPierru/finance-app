@@ -12,7 +12,7 @@ use finance_backend::crypto::encrypt_plaid_token;
 use finance_backend::models::{BankAccount, BankTransaction, FinanceEntryType, TransactionFilters};
 use finance_backend::repositories::plaid::{self as repo, ItemSnapshot};
 use finance_backend::repositories::transactions::{self, TransactionOverride};
-use finance_backend::repositories::{categories, net_worth, users};
+use finance_backend::repositories::{categories, category_rules, net_worth, users};
 use sqlx::PgPool;
 
 async fn test_db() -> Option<PgPool> {
@@ -626,4 +626,147 @@ async fn a_bank_that_needs_a_new_sign_in_is_flagged_until_it_syncs_again() {
     ));
 
     repo::disconnect(&db, &user.id, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_rule_sorts_later_transactions_from_the_same_merchant() {
+    let Some(db) = test_db().await else {
+        eprintln!("TEST_DATABASE_URL not set: skipping database test");
+        return;
+    };
+
+    let run = uuid::Uuid::new_v4().simple().to_string();
+    let id = |name: &str| format!("{name}-{run}");
+    let user = users::find_or_create_by_email(&db, &format!("plaid-rule-{run}@example.com"))
+        .await
+        .unwrap();
+    let (food, coffee): (String, String) = sqlx::query_as(
+        "SELECT c.id, sc.id FROM categories c JOIN subcategories sc ON sc.category_id = c.id
+         WHERE c.user_id IS NULL AND c.name = 'Food' AND sc.name = 'Coffee'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let shopping: String = sqlx::query_scalar(
+        "SELECT id FROM categories WHERE user_id IS NULL AND type = 'expense' AND name = 'Shopping'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    let accounts = vec![account(&id("acc"))];
+    let cafe = |tx_id: &str, merchant: &str| {
+        let mut t = tx(
+            &id(tx_id),
+            &id("acc"),
+            &format!("{merchant} MONTREAL QC"),
+            4.5,
+            FinanceEntryType::Expense,
+            Some(("FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT")),
+        );
+        t.merchant_name = Some(merchant.into());
+        t
+    };
+    let sync = |transactions: Vec<BankTransaction>| {
+        let db = db.clone();
+        let user_id = user.id.clone();
+        let item = id("item");
+        let accounts = accounts.clone();
+        async move {
+            repo::save_snapshot(
+                &db,
+                &user_id,
+                &ItemSnapshot {
+                    item_id: &item,
+                    encrypted_access_token: encrypt_plaid_token("access-sandbox-xyz", "secret")
+                        .unwrap(),
+                    institution_name: Some("Test Bank"),
+                    cursor: None,
+                    accounts: &accounts,
+                    transactions: &transactions,
+                    removed_transaction_ids: &[],
+                    prune_missing_transactions: false,
+                },
+            )
+            .await
+            .unwrap();
+            repo::connection_state(&db, &user_id).await.unwrap()
+        }
+    };
+
+    // Without a rule, the bank's category decides: plain Food.
+    let state = sync(vec![cafe("first", "Cafe Olimpico")]).await;
+    let first = find(&state.recent_transactions, &id("first")).unwrap();
+    assert_eq!(first.category_id.as_deref(), Some(food.as_str()));
+    assert_eq!(first.sub_category_id, None);
+
+    // The user files it under Food > Coffee for similar ones too, which saves a rule.
+    let change = TransactionOverride {
+        category_id: Some(food.clone()),
+        sub_category_id: Some(coffee.clone()),
+        flow: None,
+        is_internal: None,
+    };
+    transactions::update_similar(&db, &user.id, &id("first"), &change)
+        .await
+        .unwrap();
+    category_rules::save_from_transaction(&db, &user.id, &id("first"), &change)
+        .await
+        .unwrap();
+    let rules = category_rules::list(&db, &user.id).await.unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].merchant, "Cafe Olimpico");
+    assert_eq!(rules[0].sub_category_name.as_deref(), Some("Coffee"));
+
+    // Then moves the first one by hand: syncing again must not undo that.
+    transactions::update_override(
+        &db,
+        &user.id,
+        &id("first"),
+        &TransactionOverride {
+            category_id: Some(shopping.clone()),
+            sub_category_id: None,
+            flow: None,
+            is_internal: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    // A later visit, spelled a bit differently, follows the rule; an unrelated merchant doesn't.
+    let mut other = cafe("other", "Shell");
+    other.personal_finance_category = Some("TRANSPORTATION".into());
+    let state = sync(vec![
+        cafe("first", "Cafe Olimpico"),
+        cafe("second", "CAFE OLIMPICO"),
+        other,
+    ])
+    .await;
+    let first = find(&state.recent_transactions, &id("first")).unwrap();
+    assert_eq!(first.category_id.as_deref(), Some(shopping.as_str()));
+    let second = find(&state.recent_transactions, &id("second")).unwrap();
+    assert_eq!(second.category_id.as_deref(), Some(food.as_str()));
+    assert_eq!(second.sub_category_id.as_deref(), Some(coffee.as_str()));
+    let other = find(&state.recent_transactions, &id("other")).unwrap();
+    assert_eq!(other.category_name.as_deref(), Some("Transport"));
+
+    // Saving again for the same merchant replaces the rule; deleting it stops it.
+    category_rules::save_from_transaction(&db, &user.id, &id("second"), &change)
+        .await
+        .unwrap();
+    let rules = category_rules::list(&db, &user.id).await.unwrap();
+    assert_eq!(rules.len(), 1);
+    category_rules::delete(&db, &user.id, &rules[0].id)
+        .await
+        .unwrap();
+    let state = sync(vec![cafe("third", "Cafe Olimpico")]).await;
+    let third = find(&state.recent_transactions, &id("third")).unwrap();
+    assert_eq!(third.sub_category_id, None);
+
+    repo::disconnect(&db, &user.id, None).await.unwrap();
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(&user.id)
+        .execute(&db)
+        .await
+        .unwrap();
 }

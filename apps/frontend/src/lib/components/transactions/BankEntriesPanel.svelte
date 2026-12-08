@@ -835,7 +835,7 @@
       <span>Also change similar transactions</span>
     </label>
     <p class="mt-1.5 ml-[30px] text-[13px] text-subtle">
-      Others from this merchant, in any month.{#if similarOnPage.length > 0}{" "}On this page: {similarOnPage.map((t) => shortDate(t.date)).join(", ")}{similarOnPage.some(needsCategory) ? `; ${similarOnPage.filter(needsCategory).length} without a category` : ""}.{/if}
+      Others from this merchant, in any month, and new ones from now on (see Settings, Category rules).{#if similarOnPage.length > 0}{" "}On this page: {similarOnPage.map((t) => shortDate(t.date)).join(", ")}{similarOnPage.some(needsCategory) ? `; ${similarOnPage.filter(needsCategory).length} without a category` : ""}.{/if}
     </p>
   </div>
 {/snippet}
