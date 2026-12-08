@@ -3,7 +3,7 @@
  * cumulative spending chart, the budget lines and what needs the user's attention. Pure
  * functions of the server's data, so the page stays a layout.
  */
-import type { BankAccount, BudgetPlan, BudgetPlanItem, TransactionSummary } from "@finance-app/shared-types";
+import type { BankAccount, BudgetPlan, BudgetPlanItem, FinanceCategory, TransactionSummary } from "@finance-app/shared-types";
 import { formatMonthLabelFromKey } from "./date";
 import { formatMoney } from "./money";
 import { isSpendingItem, itemProgress, type CostItem } from "./budget";
@@ -160,4 +160,48 @@ export function budgetLines(plan: BudgetPlan | null, costs: CostItem[]): BudgetL
         over,
       };
     });
+}
+
+export type UnbudgetedCategory = {
+  /** The app's category, or, for spending without one, Plaid's label (or "Other"). */
+  name: string;
+  amount: number;
+  /** False when the spending has no category of the app's: worth sorting first. */
+  categorized: boolean;
+  /** The month's transactions behind it, to check or recategorize them. */
+  href: string;
+};
+
+/**
+ * The month's spending that none of the plan's lines covers, by category, largest first. A line on
+ * a category covers all of it; a line on a subcategory covers only that subcategory's spending.
+ */
+export function unbudgetedByCategory(
+  plan: BudgetPlan | null,
+  summary: TransactionSummary | null | undefined,
+  categories: FinanceCategory[],
+  monthKey: string,
+): UnbudgetedCategory[] {
+  if (!summary) return [];
+  const lines = (plan?.items ?? []).filter((i) => isSpendingItem(i) && (i.flow ?? "expense") === "expense");
+  const wholeCategories = new Set(lines.filter((i) => !i.subCategoryId && i.categoryId).map((i) => i.categoryId));
+  const subCategories = new Set(lines.map((i) => i.subCategoryId).filter(Boolean));
+
+  const rows: UnbudgetedCategory[] = [];
+  for (const total of summary.categoryBreakdown) {
+    const category = categories.find((c) => c.type === "expense" && c.name === total.category);
+    const params = new URLSearchParams({ month: monthKey, flow: "expense" });
+    if (!category) {
+      params.set("view", "uncategorized");
+      rows.push({ name: total.category, amount: total.totalAmount, categorized: false, href: `/transactions?${params}` });
+      continue;
+    }
+    if (wholeCategories.has(category.id)) continue;
+    const covered = summary.subCategoryBreakdown
+      .filter((s) => s.categoryId === category.id && subCategories.has(s.subCategoryId))
+      .reduce((sum, s) => sum + s.totalAmount, 0);
+    params.set("categoryId", category.id);
+    rows.push({ name: category.name, amount: total.totalAmount - covered, categorized: true, href: `/transactions?${params}` });
+  }
+  return rows.filter((r) => r.amount > 0.5).sort((a, b) => b.amount - a.amount);
 }

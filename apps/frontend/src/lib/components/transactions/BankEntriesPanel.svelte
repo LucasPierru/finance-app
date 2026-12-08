@@ -207,6 +207,9 @@
     amountOpen = false;
   }
 
+  // Phones show the filters behind a "Filters" chip.
+  let filtersOpen = $state(false);
+
   function clearFilters() {
     onFilterChange?.({ search: "", flow: "", minAmount: "", maxAmount: "", categoryId: "", subCategoryId: "", counted: "" });
   }
@@ -422,8 +425,20 @@
     modalMode = null;
   }
 
+  // Sorting through "Needs a category": after a save, the next one opens (skipping the same
+  // merchant when the change was applied to similar ones).
+  const sorting = $derived(mode === "uncategorized");
+  function nextToSort(current: TransactionItem): TransactionItem | null {
+    const index = transactions.findIndex((t) => t.transactionId === current.transactionId);
+    const sameMerchant = (t: TransactionItem) => applyToSimilar && current.merchantKey && t.merchantKey === current.merchantKey;
+    return [...transactions.slice(index + 1), ...transactions.slice(0, Math.max(index, 0))].find(
+      (t) => t.transactionId !== current.transactionId && needsCategory(t) && !sameMerchant(t),
+    ) ?? null;
+  }
+
   async function saveEdit() {
     if (!modalTx) return;
+    const next = sorting ? nextToSort(modalTx) : null;
     editSaving = true;
     try {
       const updated = await httpPatchTransaction<TransactionItem>(modalTx.transactionId, {
@@ -435,6 +450,7 @@
       });
       onTransactionUpdated?.(updated);
       closeModal();
+      if (next) openEditModal(next);
     } finally {
       editSaving = false;
     }
@@ -480,7 +496,34 @@
 
 <!-- Tabs, search and filters -->
 <div class="flex flex-wrap items-center gap-2.5">
-  <div class="inline-flex rounded-lg border border-line bg-panel-2 p-[3px] text-sm" role="tablist" aria-label="View">
+  <!-- Phones: one row of chips; the filters open below it. -->
+  <div class="-mx-4 flex w-[calc(100%+2rem)] gap-2 overflow-x-auto px-4 text-sm md:hidden" role="tablist" aria-label="View">
+    {#each [{ id: "uncategorized", label: "To sort" }, { id: "transactions", label: "All" }, { id: "recurring", label: "Recurring" }] as tab (tab.id)}
+      {#if tab.id !== "uncategorized" || uncategorizedCount > 0 || mode === "uncategorized"}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === tab.id}
+          onclick={() => switchMode(tab.id as Mode)}
+          class="h-10 shrink-0 rounded-full px-3.5 whitespace-nowrap {mode === tab.id ? 'bg-ink font-medium text-canvas' : 'border border-control bg-panel text-ink'}"
+        >
+          {tab.label}{#if tab.id === "uncategorized" && uncategorizedCount > 0}<span class="tabular ml-1">{uncategorizedCount}</span>{/if}
+        </button>
+      {/if}
+    {/each}
+    {#if listMode}
+      <button
+        type="button"
+        onclick={() => (filtersOpen = !filtersOpen)}
+        aria-expanded={filtersOpen}
+        class="h-10 shrink-0 rounded-full border px-3.5 whitespace-nowrap {filtersOpen ? 'border-ink bg-panel-2 font-medium' : 'border-control bg-panel'}"
+      >
+        Filters{#if activeFilterCount > 0}<span class="tabular ml-1 font-semibold">{activeFilterCount}</span>{/if}
+      </button>
+    {/if}
+  </div>
+
+  <div class="inline-flex rounded-lg border border-line bg-panel-2 p-[3px] text-sm max-md:hidden" role="tablist" aria-label="View">
     {#each [{ id: "transactions", label: "All" }, { id: "uncategorized", label: "Needs a category" }, { id: "recurring", label: "Recurring" }] as tab (tab.id)}
       <button
         type="button"
@@ -500,6 +543,7 @@
   </div>
 
   {#if listMode}
+  <div class="flex w-full flex-wrap items-center gap-2.5 md:contents {filtersOpen ? '' : 'max-md:hidden'}">
     <label class="flex h-11 min-w-0 flex-[1_1_240px] items-center gap-2 rounded-md border border-control bg-panel px-3">
       <span class="sr-only">Search transactions</span>
       <Search class="h-4 w-4 shrink-0 text-subtle" />
@@ -512,7 +556,7 @@
     </label>
 
     <Select type="single" value={month} onValueChange={(v) => v && onMonthChange(v)}>
-      <SelectTrigger aria-label="Month" class="!h-11 w-auto gap-2 border-control px-3.5 text-sm">{monthLabel(month)}</SelectTrigger>
+      <SelectTrigger aria-label="Month" class="!h-11 w-auto gap-2 border-control px-3.5 text-sm max-md:hidden">{monthLabel(month)}</SelectTrigger>
       <SelectContent class="max-h-72">
         {#each months as m (m.key)}<SelectItem value={m.key} label={m.label} />{/each}
       </SelectContent>
@@ -560,6 +604,7 @@
     {#if hasActiveFilters}
       <button type="button" class="inline-flex items-center gap-1 text-sm font-semibold text-data hover:underline" onclick={clearFilters}><X class="h-4 w-4" /> Clear</button>
     {/if}
+  </div>
   {/if}
 </div>
 
@@ -708,12 +753,17 @@
     <p class="text-[13px] text-subtle">
       {shortDate(tx.date)}{account ? ` · ${account}` : ""}{tx.merchantName && tx.merchantName !== tx.name ? ` · merchant “${tx.merchantName}”` : ""}{tx.pending ? " · pending" : ""}
     </p>
+    {#if sorting && uncategorizedCount > 0}
+      <p class="text-[13px] text-subtle">{uncategorizedCount} to sort this month</p>
+    {/if}
   </div>
   {@render editFormBody()}
   <div class="flex flex-wrap items-center justify-end gap-2.5">
     <button type="button" onclick={() => openDeleteModal(tx)} class="mr-auto text-sm font-semibold text-signal-text hover:underline">Delete</button>
     <button type="button" onclick={closeModal} class="h-11 px-4 font-semibold text-data hover:underline">Cancel</button>
-    <Button size="lg" onclick={saveEdit} disabled={editSaving}>{editSaving ? "Saving…" : applyToSimilar ? "Save for similar ones too" : "Save"}</Button>
+    <Button size="lg" onclick={saveEdit} disabled={editSaving} class="max-md:h-[50px] max-md:w-full max-md:text-base">
+      {editSaving ? "Saving…" : sorting && nextToSort(tx) ? "Save and next" : applyToSimilar ? "Save for similar ones too" : "Save"}
+    </Button>
   </div>
 {/snippet}
 
@@ -723,7 +773,21 @@
   <div class="space-y-4">
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div class="flex flex-col gap-1.5">
-        <Label>Date</Label>
+        <Label for="create-date">Date</Label>
+        {#if isMobile}
+          <!-- The phone's own date picker. -->
+          <input
+            id="create-date"
+            type="date"
+            value={createDate}
+            max={new Date().toISOString().slice(0, 10)}
+            onchange={(e) => {
+              const v = (e.currentTarget as HTMLInputElement).value;
+              if (v) createDateValue = parseDate(v);
+            }}
+            class="h-11 w-full rounded-md border border-control bg-panel px-3 text-ink"
+          />
+        {:else}
         <Popover.Root bind:open={datePickerOpen}>
           <Popover.Trigger class="flex h-11 w-full items-center rounded-md border border-control bg-panel px-3 text-[15px] text-ink">
             <CalendarIcon class="mr-2 h-4 w-4 shrink-0 text-subtle" />
@@ -733,19 +797,26 @@
             <CalendarPicker type="single" bind:value={createDateValue} />
           </Popover.Content>
         </Popover.Root>
+        {/if}
       </div>
       <div class="flex flex-col gap-1.5">
-        <Label>Type</Label>
-        <div class="h-11">
-          <Select type="single" bind:value={createFlow} onValueChange={() => { createCategoryId = ""; createSubCategoryId = ""; createSelectedValue = ""; }}>
-            <SelectTrigger class="w-full h-full">
-              {createFlow === "expense" ? "Expense" : "Income"}
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="expense" label="Expense" />
-              <SelectItem value="income" label="Income" />
-            </SelectContent>
-          </Select>
+        <span class="text-sm font-medium" id="create-type-label">Type</span>
+        <div class="flex h-11 overflow-hidden rounded-md border border-control" role="radiogroup" aria-labelledby="create-type-label">
+          {#each [{ v: "expense", l: "Expense" }, { v: "income", l: "Income" }] as opt (opt.v)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={createFlow === opt.v}
+              onclick={() => {
+                if (createFlow === opt.v) return;
+                createFlow = opt.v as "income" | "expense";
+                createCategoryId = "";
+                createSubCategoryId = "";
+                createSelectedValue = "";
+              }}
+              class="flex-1 {createFlow === opt.v ? 'bg-panel-2 font-semibold text-ink' : 'text-subtle hover:text-ink'}"
+            >{opt.l}</button>
+          {/each}
         </div>
       </div>
     </div>
@@ -759,39 +830,71 @@
     </div>
     <div class="flex flex-col gap-1.5">
       <Label>Category</Label>
-      <CategorySelect
-        categories={createFlowCategories}
-        bind:value={createSelectedValue}
-        placeholder="No category"
-        onchange={handleCreateCategorySelect}
-        class="h-11"
-      />
+      {#if isMobile}
+        {@render choiceChips("Category", [{ id: "", name: "None" }, ...createFlowCategories], createCategoryId, handleCreateCategorySelect)}
+        {@const subs = createFlowCategories.find((c) => c.id === createCategoryId)?.subCategories ?? []}
+        {#if subs.length > 0}
+          <span class="mt-1.5 text-sm font-medium">Sub-category</span>
+          {@render choiceChips("Sub-category", [{ id: "", name: "None" }, ...subs], createSubCategoryId, (id) => handleCreateCategorySelect(id || createCategoryId))}
+        {/if}
+      {:else}
+        <CategorySelect
+          categories={createFlowCategories}
+          bind:value={createSelectedValue}
+          placeholder="No category"
+          onchange={handleCreateCategorySelect}
+          class="h-11"
+        />
+      {/if}
     </div>
+  </div>
+{/snippet}
+
+<!-- Phones: tap targets in place of dropdowns (a dropdown opened inside a sheet would close it). -->
+{#snippet choiceChips(label: string, options: { id: string; name: string }[], selected: string, onpick: (id: string) => void)}
+  <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
+    {#each options as option (option.id)}
+      {@const on = option.id === selected}
+      <button
+        type="button"
+        role="radio"
+        aria-checked={on}
+        onclick={() => onpick(option.id)}
+        class="min-h-10 rounded-full px-3.5 text-[15px] active:opacity-70 {on ? 'bg-ink font-medium text-canvas' : 'border border-control bg-panel'}"
+      >{option.name}</button>
+    {/each}
   </div>
 {/snippet}
 
 {#snippet editFormBody()}
   <div>
     <span class="mb-2 block text-sm font-medium" id="edit-cat-label">Category</span>
-    <div class="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="edit-cat-label">
+    <div class="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2" role="radiogroup" aria-labelledby="edit-cat-label">
       {#each suggestedCategories as cat (cat.id)}
         {@const on = editCategoryId === cat.id}
         <button type="button" role="radio" aria-checked={on} onclick={() => pickCategory(cat.id)}
-          class="rounded-full px-3 py-2 text-sm {on ? 'bg-ink font-medium text-canvas' : 'border border-control hover:bg-panel-2'}">{cat.name}{on ? " ✓" : ""}</button>
+          class="rounded-full px-3 py-2 text-sm max-md:min-h-12 max-md:rounded-[10px] max-md:text-left max-md:text-[15px] {on ? 'bg-ink font-medium text-canvas max-md:border-2 max-md:border-ink max-md:bg-panel-2 max-md:font-semibold max-md:text-ink' : 'border border-control hover:bg-panel-2'}">{cat.name}<span class="max-md:hidden">{on ? " ✓" : ""}</span></button>
       {/each}
       <button type="button" onclick={() => (showAllCategories = !showAllCategories)} aria-expanded={showAllCategories}
-        class="rounded-full border border-dashed border-control px-3 py-2 text-sm text-data hover:bg-panel-2">All categories…</button>
+        class="rounded-full border border-dashed border-control px-3 py-2 text-sm text-data hover:bg-panel-2 max-md:min-h-12 max-md:rounded-[10px] max-md:text-left max-md:text-[15px]">All categories…</button>
     </div>
     {#if showAllCategories}
       <div class="mt-2.5">
-        <CategorySelect categories={editFlowCategories} bind:value={editSelectedValue} placeholder="Choose a category" onchange={handleCategorySelect} class="h-11" />
+        {#if isMobile}
+          {@render choiceChips("All categories", editFlowCategories, editCategoryId, (id) => { pickCategory(id); showAllCategories = false; })}
+        {:else}
+          <CategorySelect categories={editFlowCategories} bind:value={editSelectedValue} placeholder="Choose a category" onchange={handleCategorySelect} class="h-11" />
+        {/if}
       </div>
     {/if}
   </div>
   <div class="flex flex-wrap gap-3">
     {#if editSubCategories.length > 0}
-      <div class="flex min-w-0 flex-[1_1_140px] flex-col gap-1.5">
+      <div class="flex min-w-0 flex-[1_1_140px] flex-col gap-1.5 max-md:basis-full">
         <Label>Sub-category</Label>
+        {#if isMobile}
+          {@render choiceChips("Sub-category", [{ id: "", name: "None" }, ...editSubCategories], editSubCategoryId, (id) => { editSubCategoryId = id; editSelectedValue = id || editCategoryId; })}
+        {:else}
         <Select type="single" value={editSubCategoryId} onValueChange={(v) => { editSubCategoryId = v; editSelectedValue = v || editCategoryId; }}>
           <SelectTrigger class="!h-11 w-full border-control">{editSubCategories.find((sc) => sc.id === editSubCategoryId)?.name ?? "None"}</SelectTrigger>
           <SelectContent>
@@ -799,6 +902,7 @@
             {#each editSubCategories as sub (sub.id)}<SelectItem value={sub.id} label={sub.name} />{/each}
           </SelectContent>
         </Select>
+        {/if}
       </div>
     {/if}
     <div class="flex min-w-0 flex-[1_1_140px] flex-col gap-1.5">
@@ -826,8 +930,7 @@
       <span>Also change similar transactions</span>
     </label>
     <p class="mt-1.5 ml-[30px] text-[13px] text-subtle">
-      Others from this merchant, in any month.{#if similarOnPage.length > 0}
-        On this page: {similarOnPage.map((t) => shortDate(t.date)).join(", ")}{similarOnPage.some(needsCategory) ? `; ${similarOnPage.filter(needsCategory).length} without a category` : ""}.{/if}
+      Others from this merchant, in any month.{#if similarOnPage.length > 0}{" "}On this page: {similarOnPage.map((t) => shortDate(t.date)).join(", ")}{similarOnPage.some(needsCategory) ? `; ${similarOnPage.filter(needsCategory).length} without a category` : ""}.{/if}
     </p>
   </div>
 {/snippet}
@@ -872,7 +975,7 @@
   <Drawer.Root open={modalMode === "edit" && modalTx !== null} onOpenChange={(v) => { if (!v) closeModal(); }}>
     <Drawer.Content>
       <Drawer.Title class="sr-only">Edit {modalTx?.name ?? "transaction"}</Drawer.Title>
-      <div class="overflow-y-auto px-4 pt-3 pb-6">
+      <div class="flex flex-col gap-3.5 overflow-y-auto px-4 pt-3 pb-6">
         {#if modalTx}{@render editPanel(modalTx)}{/if}
       </div>
     </Drawer.Content>

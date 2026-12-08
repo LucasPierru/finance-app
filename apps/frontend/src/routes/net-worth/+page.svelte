@@ -11,6 +11,7 @@
   import NetWorthChart from "#lib/components/net-worth/NetWorthChart.svelte";
   import { httpDeleteAsset, httpPostAsset, httpPutAsset } from "#lib/requests/netWorth.ts";
   import { accountKind } from "#lib/utils/accounts.ts";
+  import { bankState } from "#lib/stores/banking.ts";
   import { errorMessage, notify } from "#lib/stores/notifications.ts";
   import { formatMoney } from "#lib/utils/money.ts";
   import type { PageData } from "./$types";
@@ -69,6 +70,12 @@
   const maskName = (a: NetWorthAccount) => `${a.name}${a.mask ? ` ..${a.mask}` : ""}`;
 
   type Row = { key: string; name: string; value: number; sub: string; item?: ManualAsset; account?: NetWorthAccount };
+  // Accounts of a bank that wants a new sign-in: their balance stops updating until it's reconnected.
+  const signInNeeded = $derived(
+    new Set($bankState.connections.filter((c) => c.loginRequired).flatMap((c) => c.accounts.map((a) => a.accountId))),
+  );
+  const needsSignIn = (r: Row) => Boolean(r.account && signInNeeded.has(r.account.accountId));
+
   const assetRows = $derived.by<Row[]>(() => {
     if (!worth) return [];
     const bank: Row[] = worth.accounts
@@ -181,7 +188,11 @@
   {:else}
     <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 border-t border-rule py-3">
       <span class="truncate font-medium">{r.name}</span><span class="tabular text-right font-medium">{content}</span>
-      <span class="text-[13px] text-subtle">{r.sub}</span><span class="text-right text-[13px] text-subtle">{withShare ? share(r.value) : ""}</span>
+      {#if needsSignIn(r)}
+        <a href="/settings" class="text-[13px] font-semibold text-signal-text">Needs sign-in · Reconnect</a>
+      {:else}
+        <span class="text-[13px] text-subtle">{r.sub}</span>
+      {/if}<span class="text-right text-[13px] text-subtle">{withShare ? share(r.value) : ""}</span>
     </div>
   {/if}
 {/snippet}
@@ -274,7 +285,7 @@
         <svelte:element this={r.item ? "button" : "div"} type={r.item ? "button" : undefined} role={r.item ? undefined : "group"}
           class="flex w-full justify-between gap-2.5 border-t border-rule py-2.5 text-left"
           onclick={r.item ? () => openForm(r.item ?? null) : undefined}>
-          <span><span class="block font-medium">{r.name}</span>{#if r.item}<span class="text-[13px] text-subtle">Manual · {shortDate(r.item.valueDate)}</span>{/if}</span>
+          <span><span class="block font-medium">{r.name}</span>{#if needsSignIn(r)}<a href="/settings" class="text-[13px] font-semibold text-signal-text">Needs sign-in · Reconnect</a>{:else if r.item}<span class="text-[13px] text-subtle">Manual · {shortDate(r.item.valueDate)}</span>{/if}</span>
           <span class="tabular">{bare(r.value)}</span>
         </svelte:element>
       {/each}
@@ -284,7 +295,7 @@
           <svelte:element this={r.item ? "button" : "div"} type={r.item ? "button" : undefined} role={r.item ? undefined : "group"}
             class="flex w-full justify-between gap-2.5 border-t border-rule py-2.5 text-left last:pb-3"
             onclick={r.item ? () => openForm(r.item ?? null) : undefined}>
-            <span class="font-medium">{r.name}</span>
+            <span><span class="block font-medium">{r.name}</span>{#if needsSignIn(r)}<a href="/settings" class="text-[13px] font-semibold text-signal-text">Needs sign-in · Reconnect</a>{/if}</span>
             <span class="tabular">−{bare(r.value)}</span>
           </svelte:element>
         {/each}

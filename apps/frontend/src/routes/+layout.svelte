@@ -88,7 +88,7 @@
       <MobileTabBar />
       <div class="w-full overflow-y-auto md:flex-1 md:overflow-x-hidden">
         <main
-          class="w-full px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-[clamp(16px,3vw,40px)] md:py-7 md:pb-10"
+          class="w-full px-4 py-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-[clamp(16px,3vw,40px)] md:py-7 md:pb-10"
         >
           <PullToRefresh onRefresh={syncBankData} disabled={!$bankingStore.connected}>
             {@render children?.()}

@@ -53,7 +53,7 @@
   }
 
   const stepClass =
-    "grid h-11 w-11 shrink-0 place-items-center rounded-md border border-control bg-panel text-ink hover:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-panel";
+    "grid h-11 w-11 shrink-0 place-items-center rounded-md text-ink hover:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-45 md:border md:border-control md:bg-panel md:disabled:hover:bg-panel";
 </script>
 
 <header class="flex flex-wrap items-center justify-between gap-4">

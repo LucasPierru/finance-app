@@ -27,9 +27,17 @@ function resolve(theme: ThemeName): "day" | "night" {
   return window.matchMedia(DARK_QUERY).matches ? "night" : "day";
 }
 
+/** The browser bar's colour (and the installed app's status bar) matches the page's canvas. */
+const BAR_COLOURS = { day: "#dff1f7", night: "#06222e" } as const;
+
 function applyTheme(theme: ThemeName) {
   if (typeof document === "undefined") return;
-  document.documentElement.setAttribute("data-theme", resolve(theme));
+  const resolved = resolve(theme);
+  document.documentElement.setAttribute("data-theme", resolved);
+  // app.html's two media-based tags follow the device; once the app runs, follow the choice.
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    meta.content = BAR_COLOURS[resolved];
+  }
 }
 
 export const theme = writable<ThemeName>(DEFAULT_THEME);
