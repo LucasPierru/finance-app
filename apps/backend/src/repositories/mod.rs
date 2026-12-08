@@ -7,6 +7,7 @@
 pub mod auth;
 pub mod budget_plans;
 pub mod categories;
+pub mod category_rules;
 pub mod entries;
 pub mod net_worth;
 pub mod plaid;

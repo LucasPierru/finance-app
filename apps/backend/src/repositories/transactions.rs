@@ -67,7 +67,7 @@ pub const TX_JOINS: &str = "LEFT JOIN categories c ON c.id = t.category_id \
 const ONE_OFF: &str = "(t.source = 'plaid' OR (t.source = 'manual' AND t.frequency IS NULL))";
 
 /// Similarity (0..1, pg_trgm) above which "apply to similar" treats two merchant names as the same.
-const FUZZY_SIMILARITY_THRESHOLD: f64 = 0.45;
+pub const FUZZY_SIMILARITY_THRESHOLD: f64 = 0.45;
 
 #[derive(FromRow)]
 pub struct TransactionRow {

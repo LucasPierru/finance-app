@@ -1237,6 +1237,30 @@ async fn users_cannot_reach_each_others_data() {
         api.get("/v1/budgets", &a).await.as_array().unwrap().len(),
         1
     );
+
+    // "Also change similar transactions" saves a rule, which only its owner sees and deletes.
+    api.call(
+        "PATCH",
+        &tx_path,
+        Some(&a),
+        Some(json!({ "categoryId": null, "applyToSimilar": true })),
+    )
+    .await
+    .expect(200);
+    let rules = api.get("/v1/transactions/rules", &a).await;
+    assert_eq!(rules[0]["merchant"], "Rent");
+    assert_eq!(api.get("/v1/transactions/rules", &b).await, json!([]));
+    let rule_path = format!(
+        "/v1/transactions/rules/{}",
+        rules[0]["id"].as_str().unwrap()
+    );
+    api.call("DELETE", &rule_path, Some(&b), None)
+        .await
+        .expect(404);
+    api.call("DELETE", &rule_path, Some(&a), None)
+        .await
+        .expect(204);
+    assert_eq!(api.get("/v1/transactions/rules", &a).await, json!([]));
 }
 
 // ── Bank connections (no Plaid credentials) ──────────────────────────────────

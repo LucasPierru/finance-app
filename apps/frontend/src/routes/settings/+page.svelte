@@ -23,6 +23,11 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { formatDate } from "#lib/utils/date.ts";
   import { formatMoney } from "#lib/utils/money.ts";
+  import { X } from "lucide-svelte";
+  import type { CategoryRule } from "@finance-app/shared-types";
+  import { httpDeleteCategoryRule } from "#lib/requests/transactions.ts";
+  import { categoryIcon } from "#lib/utils/category-icons.ts";
+  import { notify } from "#lib/stores/notifications.ts";
 
   function updateSettings() {
     investmentSettings.update((s) => ({ ...s }));
@@ -101,6 +106,28 @@
       .map((part) => part[0]?.toUpperCase())
       .join(""),
   );
+  // Rules saved by "Also change similar transactions". null when they couldn't be loaded.
+  let rules = $state<CategoryRule[] | null>(page.data.categoryRules ?? null);
+
+  function ruleTarget(rule: CategoryRule): string {
+    const category = rule.categoryName
+      ? `${rule.categoryName}${rule.subCategoryName ? ` › ${rule.subCategoryName}` : ""}`
+      : "No category";
+    const extras = [rule.flow === "income" ? "income" : null, rule.isInternal ? "transfer, not counted" : null].filter(Boolean);
+    return extras.length > 0 ? `${category} (${extras.join(", ")})` : category;
+  }
+
+  async function deleteRule(rule: CategoryRule) {
+    const before = rules;
+    rules = (rules ?? []).filter((r) => r.id !== rule.id);
+    try {
+      await httpDeleteCategoryRule(rule.id);
+    } catch (error) {
+      rules = before;
+      notify(error instanceof Error ? error.message : "Couldn't delete the rule.");
+    }
+  }
+
   const signInCount = $derived($bankState.connections.filter((c) => c.loginRequired).length);
   type MoreRow = { label: string; href: string; value: string; warn?: boolean };
   const moreRows = $derived<MoreRow[]>([
@@ -115,6 +142,7 @@
             : "None yet",
       warn: signInCount > 0,
     },
+    { label: "Category rules", href: "#rules", value: rules === null ? "" : `${rules.length}` },
     { label: "Appearance", href: "#appearance", value: themeOptions.find((o) => o.value === $theme)?.label ?? "" },
     {
       label: "Projection assumptions",
@@ -230,6 +258,36 @@
         {/each}
 
         <BankConnect label={$bankState.connections.length > 0 ? "Connect another bank" : "Connect a bank"} />
+      </div>
+    </section>
+
+    <section id="rules" class="grid scroll-mt-4 gap-4 px-6 py-6 max-md:px-4 md:grid-cols-[260px_minmax(0,1fr)]" aria-labelledby="rules-title">
+      {@render section("rules-title", "Category rules", "New transactions from these merchants are sorted this way. Made when you tick “Also change similar transactions”.")}
+      <div class="min-w-0">
+        {#if rules === null}
+          <p class="text-sm text-subtle">Couldn't load your rules. Reload the page to try again.</p>
+        {:else if rules.length === 0}
+          <p class="text-sm text-subtle">No rules yet. When you change a transaction's category, tick “Also change similar transactions” to sort that merchant the same way from now on.</p>
+        {:else}
+          <ul class="rounded-md border border-line">
+            {#each rules as rule (rule.id)}
+              {@const Icon = categoryIcon(rule.subCategoryName ?? rule.categoryName ?? "", rule.categoryName ?? undefined)}
+              <li class="flex items-center gap-3 border-t border-rule py-1.5 pr-1.5 pl-4 first:border-t-0">
+                <span class="min-w-0 flex-1 py-1">
+                  <span class="block truncate font-medium">{rule.merchant}</span>
+                  <span class="flex items-center gap-1.5 text-[13px] text-subtle">
+                    <Icon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span class="truncate">{ruleTarget(rule)}</span>
+                  </span>
+                </span>
+                <Button variant="ghost" size="icon" onclick={() => deleteRule(rule)} aria-label="Delete the rule for {rule.merchant}" title="Delete rule">
+                  <X />
+                </Button>
+              </li>
+            {/each}
+          </ul>
+          <p class="mt-2 text-[13px] text-subtle">Deleting a rule leaves the transactions it already sorted as they are.</p>
+        {/if}
       </div>
     </section>
 
