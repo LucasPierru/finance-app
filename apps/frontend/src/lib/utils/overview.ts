@@ -6,7 +6,7 @@
 import type { BankAccount, BudgetPlan, BudgetPlanItem, FinanceCategory, TransactionSummary } from "@finance-app/shared-types";
 import { formatMonthLabelFromKey } from "./date";
 import { formatMoney } from "./money";
-import { isSpendingItem, itemProgress, type CostItem } from "./budget";
+import { itemProgress, type CostItem } from "./budget";
 
 export type MonthClock = {
   /** Days in the month. */
@@ -141,14 +141,14 @@ export type BudgetLine = {
 };
 
 export function lineName(item: BudgetPlanItem): string {
-  return item.name ?? item.subCategoryName ?? item.categoryName ?? "Unnamed line";
+  return item.subCategoryName ?? item.categoryName ?? "Unnamed line";
 }
 
-/** The plan's spending lines (not income, buffers or goals) with what was spent this month. */
+/** The plan's spending lines (not income) with what was spent this month. */
 export function budgetLines(plan: BudgetPlan | null, costs: CostItem[]): BudgetLine[] {
   if (!plan) return [];
   return plan.items
-    .filter((item) => isSpendingItem(item) && (item.flow ?? "expense") === "expense")
+    .filter((item) => (item.flow ?? "expense") === "expense")
     .map((item) => {
       const { spent, monthly, over } = itemProgress(item, costs);
       return {
@@ -183,7 +183,7 @@ export function unbudgetedByCategory(
   monthKey: string,
 ): UnbudgetedCategory[] {
   if (!summary) return [];
-  const lines = (plan?.items ?? []).filter((i) => isSpendingItem(i) && (i.flow ?? "expense") === "expense");
+  const lines = (plan?.items ?? []).filter((i) => (i.flow ?? "expense") === "expense");
   const wholeCategories = new Set(lines.filter((i) => !i.subCategoryId && i.categoryId).map((i) => i.categoryId));
   const subCategories = new Set(lines.map((i) => i.subCategoryId).filter(Boolean));
 

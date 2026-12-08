@@ -2,6 +2,7 @@ import type { PageServerLoad } from "./$types";
 import { httpGetTransactions, httpGetTransactionSummaries } from "#lib/requests/transactions.ts";
 import { httpGetBudgetPlans } from "#lib/requests/budget.ts";
 import { httpGetNetWorth } from "#lib/requests/netWorth.ts";
+import { httpGetGoals } from "#lib/requests/goals.ts";
 import { getMonthKey, getPreviousMonthKey } from "#lib/utils/date.ts";
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -15,11 +16,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   // The latest few, for "Recent"; the full list is on /transactions.
   const transactionsParams = new URLSearchParams({ month, page: "1", pageSize: "7" });
 
-  const [pagedTransactions, budgetPlans, summaries, netWorth] = await Promise.all([
+  const [pagedTransactions, budgetPlans, summaries, netWorth, goals] = await Promise.all([
     httpGetTransactions(transactionsParams, headers),
     httpGetBudgetPlans(headers),
     httpGetTransactionSummaries(month, previousMonth, headers),
     httpGetNetWorth("year", headers),
+    httpGetGoals(headers),
   ]);
 
   return {
@@ -29,5 +31,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     txMonth: month,
     budgetPlans: Array.isArray(budgetPlans) ? budgetPlans : [],
     netWorth,
+    goals: goals ?? [],
   };
 };

@@ -1,12 +1,9 @@
 use std::collections::HashMap;
 
-use chrono::{Datelike, NaiveDate};
 use sqlx::{FromRow, PgConnection, PgPool};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{
-    BudgetItemKind, BudgetPlan, BudgetPlanItem, FinanceEntryType, FinanceFrequency,
-};
+use crate::models::{BudgetPlan, BudgetPlanItem, FinanceEntryType, FinanceFrequency};
 
 /// A plan item that passed validation, before it is saved.
 #[derive(Debug, Clone)]
@@ -16,48 +13,6 @@ pub struct NewPlanItem {
     pub amount: f64,
     pub period: FinanceFrequency,
     pub flow: FinanceEntryType,
-    pub kind: BudgetItemKind,
-    pub name: Option<String>,
-    pub target_amount: Option<f64>,
-    pub saved_amount: f64,
-    /// Goals only: the first day of the target month.
-    pub target_date: Option<NaiveDate>,
-}
-
-/// What a buffer or goal needs this month, in cents-rounded dollars. `today` is passed in so the
-/// rule can be tested.
-pub fn set_aside(
-    kind: BudgetItemKind,
-    amount: f64,
-    target_amount: Option<f64>,
-    saved_amount: f64,
-    target_date: Option<NaiveDate>,
-    today: NaiveDate,
-) -> f64 {
-    let missing = (target_amount.unwrap_or(0.0) - saved_amount).max(0.0);
-    let value = match kind {
-        BudgetItemKind::Spending => 0.0,
-        BudgetItemKind::Buffer => amount.min(missing),
-        BudgetItemKind::Goal => {
-            // Months from this one up to (not including) the target month: a purchase in March
-            // planned in December leaves December, January and February. At least one, so a goal
-            // whose month has come asks for everything that's missing.
-            let months = target_date.map_or(1, |date| {
-                (date.year() * 12 + date.month0() as i32)
-                    - (today.year() * 12 + today.month0() as i32)
-            });
-            missing / f64::from(months.max(1))
-        }
-    };
-    (value * 100.0).round() / 100.0
-}
-
-fn today() -> NaiveDate {
-    chrono::Local::now().date_naive()
-}
-
-fn format_date(date: Option<NaiveDate>) -> Option<String> {
-    date.map(|d| d.format("%Y-%m-%d").to_string())
 }
 
 #[derive(FromRow)]
@@ -78,30 +33,11 @@ struct ItemRow {
     amount: f64,
     period: String,
     flow: Option<String>,
-    kind: String,
-    name: Option<String>,
-    target_amount: Option<f64>,
-    saved_amount: f64,
-    target_date: Option<NaiveDate>,
 }
 
 impl ItemRow {
-    fn into_item(self, today: NaiveDate) -> AppResult<BudgetPlanItem> {
-        let kind = BudgetItemKind::from_db(&self.kind)?;
+    fn into_item(self) -> AppResult<BudgetPlanItem> {
         Ok(BudgetPlanItem {
-            set_aside: set_aside(
-                kind,
-                self.amount,
-                self.target_amount,
-                self.saved_amount,
-                self.target_date,
-                today,
-            ),
-            kind,
-            name: self.name,
-            target_amount: self.target_amount,
-            saved_amount: self.saved_amount,
-            target_date: format_date(self.target_date),
             id: self.id,
             plan_id: self.plan_id,
             category_id: self.category_id,
@@ -132,22 +68,22 @@ pub async fn list(db: &PgPool, user_id: &str) -> AppResult<Vec<BudgetPlan>> {
     let plan_ids: Vec<&str> = plans.iter().map(|p| p.id.as_str()).collect();
     let items: Vec<ItemRow> = sqlx::query_as(
         "SELECT id, plan_id, category_id, category_name, sub_category_id, sub_category_name,
-                amount::float8 AS amount, period, flow, kind, name,
-                target_amount::float8 AS target_amount, saved_amount::float8 AS saved_amount,
-                target_date
-         FROM budget_plan_items WHERE plan_id = ANY($1) ORDER BY created_at ASC",
+                amount::float8 AS amount, period, flow
+         FROM budget_plan_items
+         -- Buffer and goal lines from before 0010_goals are now in `goals`.
+         WHERE plan_id = ANY($1) AND kind = 'spending'
+         ORDER BY created_at ASC",
     )
     .bind(&plan_ids)
     .fetch_all(db)
     .await?;
 
-    let today = today();
     let mut items_by_plan: HashMap<String, Vec<BudgetPlanItem>> = HashMap::new();
     for row in items {
         items_by_plan
             .entry(row.plan_id.clone())
             .or_default()
-            .push(row.into_item(today)?);
+            .push(row.into_item()?);
     }
 
     Ok(plans
@@ -226,30 +162,15 @@ async fn insert_items(
     plan_id: &str,
     items: &[NewPlanItem],
 ) -> AppResult<Vec<BudgetPlanItem>> {
-    let today = today();
     let mut saved = Vec::with_capacity(items.len());
     for item in items {
         let (category_name, sub_category_name) = resolve_names(conn, user_id, item).await?;
         let id = uuid::Uuid::new_v4().to_string();
-        let set_aside = set_aside(
-            item.kind,
-            item.amount,
-            item.target_amount,
-            item.saved_amount,
-            item.target_date,
-            today,
-        );
-        // A goal's monthly amount is computed on every read; the stored one is a snapshot.
-        let amount = if item.kind == BudgetItemKind::Goal {
-            set_aside
-        } else {
-            item.amount
-        };
         sqlx::query(
             "INSERT INTO budget_plan_items
                (id, plan_id, category_id, category_name, sub_category_id, sub_category_name, amount,
-                period, flow, kind, name, target_amount, saved_amount, target_date)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                period, flow)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(&id)
         .bind(plan_id)
@@ -257,14 +178,9 @@ async fn insert_items(
         .bind(&category_name)
         .bind(&item.sub_category_id)
         .bind(&sub_category_name)
-        .bind(amount)
+        .bind(item.amount)
         .bind(item.period.as_str())
         .bind(item.flow.as_str())
-        .bind(item.kind.as_str())
-        .bind(&item.name)
-        .bind(item.target_amount)
-        .bind(item.saved_amount)
-        .bind(item.target_date)
         .execute(&mut *conn)
         .await?;
 
@@ -275,15 +191,9 @@ async fn insert_items(
             category_name,
             sub_category_id: item.sub_category_id.clone(),
             sub_category_name,
-            amount,
+            amount: item.amount,
             period: item.period,
             flow: item.flow,
-            kind: item.kind,
-            name: item.name.clone(),
-            target_amount: item.target_amount,
-            saved_amount: item.saved_amount,
-            target_date: format_date(item.target_date),
-            set_aside,
         });
     }
     Ok(saved)
@@ -374,76 +284,4 @@ pub async fn delete(db: &PgPool, user_id: &str, plan_id: &str) -> AppResult<()> 
         return Err(AppError::not_found("Budget plan not found"));
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
-    }
-
-    #[test]
-    fn a_buffer_contributes_until_it_is_full() {
-        let today = date(2026, 12, 6);
-        let buffer = |saved| {
-            set_aside(
-                BudgetItemKind::Buffer,
-                50.0,
-                Some(500.0),
-                saved,
-                None,
-                today,
-            )
-        };
-        assert_eq!(buffer(0.0), 50.0);
-        assert_eq!(buffer(480.0), 20.0, "only what is missing");
-        assert_eq!(buffer(500.0), 0.0);
-        assert_eq!(buffer(650.0), 0.0);
-    }
-
-    #[test]
-    fn a_goal_spreads_what_is_missing_over_the_months_left() {
-        let today = date(2026, 12, 6);
-        let goal = |saved, target| {
-            set_aside(
-                BudgetItemKind::Goal,
-                0.0,
-                Some(2400.0),
-                saved,
-                Some(target),
-                today,
-            )
-        };
-        // December, January, February before a March purchase.
-        assert_eq!(goal(0.0, date(2027, 3, 1)), 800.0);
-        assert_eq!(goal(900.0, date(2027, 3, 1)), 500.0);
-        assert_eq!(goal(0.0, date(2027, 2, 1)), 1200.0);
-        assert_eq!(goal(0.0, date(2027, 6, 1)), 400.0);
-        // The target month has come, or passed: everything missing, now.
-        assert_eq!(goal(400.0, date(2026, 12, 1)), 2000.0);
-        assert_eq!(goal(400.0, date(2026, 9, 1)), 2000.0);
-        assert_eq!(goal(2400.0, date(2027, 3, 1)), 0.0);
-        assert_eq!(
-            set_aside(
-                BudgetItemKind::Goal,
-                0.0,
-                Some(1000.0),
-                0.0,
-                Some(date(2027, 3, 1)),
-                today
-            ),
-            333.33
-        );
-    }
-
-    #[test]
-    fn spending_lines_set_nothing_aside() {
-        let today = date(2026, 12, 6);
-        assert_eq!(
-            set_aside(BudgetItemKind::Spending, 400.0, None, 0.0, None, today),
-            0.0
-        );
-    }
 }

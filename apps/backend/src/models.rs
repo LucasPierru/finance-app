@@ -73,23 +73,19 @@ impl FinanceFrequency {
     }
 }
 
-/// What a budget plan line is for.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// A buffer fund or a savings goal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
-pub enum BudgetItemKind {
-    /// A spending limit or an expected income, tracked against the month's transactions.
-    #[default]
-    Spending,
+pub enum GoalKind {
     /// A fund for small unplanned costs (a broken chair): a monthly contribution until it is full.
     Buffer,
     /// Saving for a planned purchase by a target month: the monthly amount is computed.
     Goal,
 }
 
-impl BudgetItemKind {
+impl GoalKind {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Spending => "spending",
             Self::Buffer => "buffer",
             Self::Goal => "goal",
         }
@@ -97,14 +93,25 @@ impl BudgetItemKind {
 
     pub fn from_db(value: &str) -> AppResult<Self> {
         match value {
-            "spending" => Ok(Self::Spending),
             "buffer" => Ok(Self::Buffer),
             "goal" => Ok(Self::Goal),
             other => Err(AppError::internal(format!(
-                "unexpected budget item kind in database: {other}"
+                "unexpected goal kind in database: {other}"
             ))),
         }
     }
+}
+
+/// Where a goal stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum GoalStatus {
+    /// Still being saved for.
+    Active,
+    /// A buffer fund that is full: paused until money is taken out.
+    Full,
+    /// A savings goal that is reached.
+    Done,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -781,24 +788,10 @@ pub struct BudgetPlanItem {
     pub category_name: Option<String>,
     pub sub_category_id: Option<String>,
     pub sub_category_name: Option<String>,
-    /// Spending: the limit (or expected income) per period. Buffer: the monthly contribution.
-    /// Goal: not used (see `set_aside`).
+    /// The limit (or expected income) per period.
     pub amount: f64,
     pub period: FinanceFrequency,
     pub flow: FinanceEntryType,
-    pub kind: BudgetItemKind,
-    /// The fund's or goal's name ("Small repairs", "MacBook Pro"); null for spending lines.
-    pub name: Option<String>,
-    /// Buffer and goal: the amount to reach.
-    pub target_amount: Option<f64>,
-    /// Buffer and goal: what is already put aside, kept up to date by the user.
-    pub saved_amount: f64,
-    /// Goal: the month to have the money by, as `YYYY-MM-DD` (the first of the month).
-    pub target_date: Option<String>,
-    /// Set by the server: what to put aside this month. Buffer: the contribution, capped at
-    /// what is missing, 0 once full. Goal: what is missing spread over the months left.
-    /// Always 0 for spending lines.
-    pub set_aside: f64,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -824,20 +817,6 @@ pub struct BudgetPlanItemInput {
     pub period: Option<FinanceFrequency>,
     #[ts(optional)]
     pub flow: Option<FinanceEntryType>,
-    /// Defaults to `spending`.
-    #[ts(optional)]
-    pub kind: Option<BudgetItemKind>,
-    #[ts(optional = nullable)]
-    pub name: Option<String>,
-    #[ts(optional = nullable)]
-    #[serde(default, deserialize_with = "number_or_string")]
-    pub target_amount: Option<f64>,
-    #[ts(optional = nullable)]
-    #[serde(default, deserialize_with = "number_or_string")]
-    pub saved_amount: Option<f64>,
-    /// `YYYY-MM` or `YYYY-MM-DD`; stored as the first of that month.
-    #[ts(optional = nullable)]
-    pub target_date: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, TS)]
@@ -846,6 +825,78 @@ pub struct CreateBudgetPlanBody {
     pub name: Option<String>,
     #[ts(optional)]
     pub items: Option<Vec<BudgetPlanItemInput>>,
+}
+
+// ── Goals (buffer funds and savings goals) ────────────────────────────────────
+
+/// A month's check-in answer: what was put aside that month.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalCheckIn {
+    /// `YYYY-MM`.
+    pub month: String,
+    pub amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Goal {
+    pub id: String,
+    pub kind: GoalKind,
+    pub name: String,
+    pub target_amount: f64,
+    pub saved_amount: f64,
+    /// Buffers: the monthly contribution.
+    pub monthly_amount: Option<f64>,
+    /// Goals: the month to have the money by, as `YYYY-MM-DD` (the first of the month).
+    pub target_date: Option<String>,
+    /// Whether the monthly amount is taken out of the budget's income.
+    pub counts_in_budget: bool,
+    pub status: GoalStatus,
+    /// What to put aside this month, from what was saved before it. Buffer: the contribution,
+    /// capped at what is missing. Goal: what is missing spread over the months left.
+    pub monthly_need: f64,
+    /// This month's check-in answer, if given.
+    pub this_month: Option<f64>,
+    /// What the budget sets aside for it this month: the answer if given, else the need.
+    /// 0 when it doesn't count in the budget.
+    pub budget_amount: f64,
+    /// Check-in answers, newest first (the last 12 months).
+    pub check_ins: Vec<GoalCheckIn>,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveGoalBody {
+    #[ts(optional)]
+    pub kind: Option<GoalKind>,
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub target_amount: Option<f64>,
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub saved_amount: Option<f64>,
+    /// Buffers: the monthly contribution.
+    #[ts(optional = nullable)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub monthly_amount: Option<f64>,
+    /// Goals: `YYYY-MM` or `YYYY-MM-DD`; stored as the first of that month.
+    #[ts(optional = nullable)]
+    pub target_date: Option<String>,
+    /// Defaults to true.
+    #[ts(optional)]
+    pub counts_in_budget: Option<bool>,
+}
+
+/// The answer to this month's check-in: what was put aside (0 for nothing this month).
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalCheckInBody {
+    #[ts(optional)]
+    #[serde(default, deserialize_with = "number_or_string")]
+    pub amount: Option<f64>,
 }
 
 // ── Lenient number parsing ────────────────────────────────────────────────────
@@ -931,13 +982,18 @@ pub fn typescript_bindings() -> String {
         TransactionSummary,
         CombinedTransactionSummary,
         PagedTransactionsResult,
-        BudgetItemKind,
+        GoalKind,
+        GoalStatus,
         Budget,
         CreateBudgetBody,
         BudgetPlanItem,
         BudgetPlan,
         BudgetPlanItemInput,
         CreateBudgetPlanBody,
+        GoalCheckIn,
+        Goal,
+        SaveGoalBody,
+        GoalCheckInBody,
         NetWorthAccount,
         ManualAsset,
         ManualAssetBody,

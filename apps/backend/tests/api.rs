@@ -899,57 +899,110 @@ async fn recurring_entries_settings_and_budget_plans() {
         .await
         .expect(201);
 
-    // Buffer funds and savings goals
-    let funds = api
+    // Buffer funds and savings goals live on their own, outside plans.
+    let buffer = api
         .call(
             "POST",
-            "/v1/budgets",
+            "/v1/goals",
             t,
-            Some(json!({ "name": "Funds", "items": [
-            { "kind": "buffer", "name": " Small repairs ", "targetAmount": 500, "savedAmount": 480,
-              "amount": 50, "period": "weekly", "categoryId": food["id"] },
-            { "kind": "goal", "name": "MacBook Pro", "targetAmount": "2400", "savedAmount": 2400,
-              "targetDate": "2020-01" },
-            { "categoryId": food["id"], "amount": 300, "period": "monthly" },
-        ] })),
+            Some(
+                json!({ "kind": "buffer", "name": " Small repairs ", "targetAmount": 500,
+                         "savedAmount": 480, "monthlyAmount": "50" }),
+            ),
         )
         .await
         .expect(201);
-    let buffer = &funds["items"][0];
-    assert_eq!(buffer["kind"], "buffer");
     assert_eq!(buffer["name"], "Small repairs");
-    assert_eq!(buffer["period"], "monthly", "funds are always monthly");
-    assert_eq!(buffer["categoryId"], Value::Null, "funds take no category");
-    assert_eq!(buffer["setAside"], 20.0, "only what is missing");
-    let goal = &funds["items"][1];
-    assert_eq!(goal["targetDate"], "2020-01-01");
-    assert_eq!(goal["setAside"], 0.0, "a funded goal needs nothing more");
-    assert_eq!(funds["items"][2]["kind"], "spending");
-    assert_eq!(funds["items"][2]["setAside"], 0.0);
-    let listed = api.get("/v1/budgets", &token).await;
-    let listed = find(&listed, "name", "Funds");
-    assert_eq!(listed["items"][0]["setAside"], 20.0);
-    assert_eq!(listed["items"][1]["targetAmount"], 2400.0);
-    for bad in [
-        json!({ "kind": "buffer", "name": "B", "targetAmount": 500 }),
-        json!({ "kind": "buffer", "targetAmount": 500, "amount": 50 }),
-        json!({ "kind": "buffer", "name": "B", "amount": 50 }),
-        json!({ "kind": "buffer", "name": "B", "targetAmount": 500, "amount": 50, "savedAmount": -1 }),
-        json!({ "kind": "goal", "name": "G", "targetAmount": 500 }),
-        json!({ "kind": "goal", "name": "G", "targetAmount": 500, "targetDate": "soon" }),
-        json!({ "kind": "piggy", "name": "G", "targetAmount": 500, "amount": 5 }),
-    ] {
-        api.call(
+    assert_eq!(buffer["status"], "active");
+    assert_eq!(buffer["monthlyNeed"], 20.0, "only what is missing");
+    assert_eq!(buffer["budgetAmount"], 20.0);
+    assert_eq!(buffer["thisMonth"], Value::Null);
+    let goal = api
+        .call(
             "POST",
-            "/v1/budgets",
+            "/v1/goals",
             t,
-            Some(json!({ "name": "Bad", "items": [bad] })),
+            Some(
+                json!({ "kind": "goal", "name": "MacBook Pro", "targetAmount": "2400",
+                         "savedAmount": 2400, "targetDate": "2020-01", "countsInBudget": false }),
+            ),
         )
         .await
-        .expect(400);
+        .expect(201);
+    assert_eq!(goal["targetDate"], "2020-01-01");
+    assert_eq!(goal["status"], "done");
+    assert_eq!(goal["budgetAmount"], 0.0);
+
+    // The check-in adds what was put aside; answering again replaces the answer.
+    let buffer_path = format!("/v1/goals/{}", buffer["id"].as_str().unwrap());
+    let checked = api
+        .call(
+            "PUT",
+            &format!("{buffer_path}/check-in"),
+            t,
+            Some(json!({ "amount": 20 })),
+        )
+        .await
+        .expect(200);
+    assert_eq!(checked["savedAmount"], 500.0);
+    assert_eq!(checked["status"], "full");
+    assert_eq!(checked["thisMonth"], 20.0);
+    assert_eq!(
+        checked["monthlyNeed"], 20.0,
+        "this month's need doesn't move"
+    );
+    assert_eq!(checked["checkIns"].as_array().unwrap().len(), 1);
+    let skipped = api
+        .call(
+            "PUT",
+            &format!("{buffer_path}/check-in"),
+            t,
+            Some(json!({ "amount": 0 })),
+        )
+        .await
+        .expect(200);
+    assert_eq!(skipped["savedAmount"], 480.0);
+    assert_eq!(skipped["budgetAmount"], 0.0);
+    api.call(
+        "PUT",
+        &format!("{buffer_path}/check-in"),
+        t,
+        Some(json!({ "amount": -5 })),
+    )
+    .await
+    .expect(400);
+
+    let listed = api.get("/v1/goals", &token).await;
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    for bad in [
+        json!({ "kind": "buffer", "name": "B", "targetAmount": 500 }),
+        json!({ "kind": "buffer", "targetAmount": 500, "monthlyAmount": 50 }),
+        json!({ "kind": "buffer", "name": "B", "monthlyAmount": 50 }),
+        json!({ "kind": "buffer", "name": "B", "targetAmount": 500, "monthlyAmount": 50, "savedAmount": -1 }),
+        json!({ "kind": "goal", "name": "G", "targetAmount": 500 }),
+        json!({ "kind": "goal", "name": "G", "targetAmount": 500, "targetDate": "soon" }),
+        json!({ "name": "G", "targetAmount": 500, "monthlyAmount": 5 }),
+    ] {
+        api.call("POST", "/v1/goals", t, Some(bad))
+            .await
+            .expect(400);
     }
-    let funds_path = format!("/v1/budgets/{}", funds["id"].as_str().unwrap());
-    api.call("DELETE", &funds_path, t, None).await.expect(204);
+    let updated = api
+        .call(
+            "PUT",
+            &buffer_path,
+            t,
+            Some(
+                json!({ "kind": "buffer", "name": "Repairs", "targetAmount": 500,
+                         "savedAmount": 100, "monthlyAmount": 50, "countsInBudget": false }),
+            ),
+        )
+        .await
+        .expect(200);
+    assert_eq!(updated["name"], "Repairs");
+    assert_eq!(updated["budgetAmount"], 0.0);
+    api.call("DELETE", &buffer_path, t, None).await.expect(204);
+    api.call("DELETE", &buffer_path, t, None).await.expect(404);
 
     let plan_path = format!("/v1/budgets/{}", plan["id"].as_str().unwrap());
     let updated = api
@@ -1232,11 +1285,42 @@ async fn users_cannot_reach_each_others_data() {
     )
     .await
     .expect(404);
+    let goal = api
+        .call(
+            "POST",
+            "/v1/goals",
+            Some(&a),
+            Some(json!({ "kind": "goal", "name": "Bike", "targetAmount": 900, "targetDate": "2030-01" })),
+        )
+        .await
+        .expect(201);
+    assert_eq!(api.get("/v1/goals", &b).await, json!([]));
+    let goal_path = format!("/v1/goals/{}", goal["id"].as_str().unwrap());
+    api.call(
+        "PUT",
+        &format!("{goal_path}/check-in"),
+        Some(&b),
+        Some(json!({ "amount": 10 })),
+    )
+    .await
+    .expect(404);
+    api.call(
+        "PUT",
+        &goal_path,
+        Some(&b),
+        Some(json!({ "kind": "goal", "name": "Mine", "targetAmount": 1, "targetDate": "2030-01" })),
+    )
+    .await
+    .expect(404);
+    api.call("DELETE", &goal_path, Some(&b), None)
+        .await
+        .expect(404);
     // Still there for A.
     assert_eq!(
         api.get("/v1/budgets", &a).await.as_array().unwrap().len(),
         1
     );
+    assert_eq!(api.get("/v1/goals", &a).await[0]["name"], "Bike");
 
     // "Also change similar transactions" saves a rule, which only its owner sees and deletes.
     api.call(

@@ -28,7 +28,7 @@
 
   <div>
     <h1 class="font-display text-[28px] leading-tight font-semibold tracking-[-0.02em]">Edit {plan.name}</h1>
-    <p class="mt-1 text-sm text-subtle">Change its lines, income, buffer funds and goals.</p>
+    <p class="mt-1 text-sm text-subtle">Change its spending lines and income.</p>
   </div>
 
   <div class="rounded-[10px] border border-line bg-panel p-5 md:p-6">
