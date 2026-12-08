@@ -4,6 +4,8 @@
   import { accountKind } from "#lib/utils/accounts.ts";
   import { onMount } from "svelte";
   import { page } from "$app/state";
+  import { goto } from "$app/navigation";
+  import { authState, logout } from "#lib/stores/auth.ts";
   import { costs, investmentSettings, revenues } from "#lib/stores/finance.js";
   import { BASE_PROJECTION_FIELDS, DEFAULT_INVESTMENT_SETTINGS } from "#lib/utils/investment-settings.ts";
   import DeleteModal from "#lib/components/DeleteModal.svelte";
@@ -88,6 +90,45 @@
   }
 
 
+  // Phone ("More" tab): who's signed in, and one row per section with what it's set to.
+  const userName = $derived($authState.user?.name || $authState.user?.email || "");
+  // "Alex Tremblay" → AT; without a name, the email's first letter.
+  const initials = $derived(
+    ($authState.user?.name || userName.slice(0, 1))
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join(""),
+  );
+  const signInCount = $derived($bankState.connections.filter((c) => c.loginRequired).length);
+  type MoreRow = { label: string; href: string; value: string; warn?: boolean };
+  const moreRows = $derived<MoreRow[]>([
+    {
+      label: "Banks",
+      href: "#banks",
+      value:
+        signInCount > 0
+          ? `${signInCount} need${signInCount === 1 ? "s" : ""} sign-in`
+          : $bankState.connections.length > 0
+            ? `${$bankState.connections.length} connected`
+            : "None yet",
+      warn: signInCount > 0,
+    },
+    { label: "Appearance", href: "#appearance", value: themeOptions.find((o) => o.value === $theme)?.label ?? "" },
+    {
+      label: "Projection assumptions",
+      href: "#projection",
+      value: `${$investmentSettings.annualReturn}% · ${$investmentSettings.years} yrs`,
+    },
+    { label: "Your data", href: "#data", value: "" },
+  ]);
+
+  async function handleLogout() {
+    await logout();
+    await goto("/login");
+  }
+
   onMount(() => {
     if (page.data.initialBankState) {
       bankState.set(page.data.initialBankState);
@@ -104,10 +145,33 @@
 {/snippet}
 
 <div class="animate-fade-up">
-  <h1 class="font-display text-[28px] leading-tight font-semibold tracking-[-0.02em] md:text-[32px]">Settings</h1>
+  <h1 class="font-display text-[28px] leading-tight font-semibold tracking-[-0.02em] md:text-[32px]">
+    <span class="md:hidden">More</span><span class="max-md:hidden">Settings</span>
+  </h1>
 
-  <div class="mt-5 divide-y divide-rule rounded-[10px] border border-line bg-panel">
-    <section class="grid gap-4 px-6 py-6 md:grid-cols-[260px_minmax(0,1fr)]" aria-labelledby="banks-title">
+  <!-- Phones: profile and a short index of the sections below. -->
+  <div class="mt-3.5 flex flex-col gap-3.5 md:hidden">
+    {#if userName}
+      <section class="flex items-center gap-3 rounded-[10px] bg-nav p-4 text-nav-text" aria-label="Signed in as">
+        <span class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-nav-accent font-bold text-nav" aria-hidden="true">{initials}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate font-semibold">{$authState.user?.name || userName}</span>
+          {#if $authState.user?.name}<span class="block truncate text-[13px] text-nav-muted">{$authState.user.email}</span>{/if}
+        </span>
+      </section>
+    {/if}
+    <nav aria-label="Settings sections" class="rounded-[10px] bg-panel px-4">
+      {#each moreRows as row, i (row.href)}
+        <a href={row.href} class="flex min-h-[50px] items-center justify-between gap-3 {i < moreRows.length - 1 ? 'border-b border-rule' : ''}">
+          <span>{row.label}</span>
+          <span class="text-sm whitespace-nowrap {row.warn ? 'font-semibold text-signal-text' : 'text-subtle'}">{row.value} ›</span>
+        </a>
+      {/each}
+    </nav>
+  </div>
+
+  <div class="mt-5 divide-y divide-rule rounded-[10px] border border-line bg-panel max-md:border-0">
+    <section id="banks" class="grid scroll-mt-4 gap-4 px-6 py-6 max-md:px-4 md:grid-cols-[260px_minmax(0,1fr)]" aria-labelledby="banks-title">
       {@render section("banks-title", "Banks", "Runway reads your accounts and transactions. It can't move money.")}
       <div class="min-w-0 space-y-4">
         {#if $bankError}
@@ -169,7 +233,7 @@
       </div>
     </section>
 
-    <section class="grid gap-4 px-6 py-6 md:grid-cols-[260px_minmax(0,1fr)]" aria-labelledby="appearance-title">
+    <section id="appearance" class="grid scroll-mt-4 gap-4 px-6 py-6 max-md:px-4 md:grid-cols-[260px_minmax(0,1fr)]" aria-labelledby="appearance-title">
       {@render section("appearance-title", "Appearance", "Day, Night, or whatever your device uses. Saved on this device.")}
       <div>
         <div role="radiogroup" aria-labelledby="appearance-title" class="inline-flex flex-wrap rounded-md border border-line bg-panel-2 p-1">
@@ -188,7 +252,7 @@
       </div>
     </section>
 
-    <section class="grid gap-4 px-6 py-6 md:grid-cols-[260px_minmax(0,1fr)]" aria-labelledby="projection-title">
+    <section id="projection" class="grid scroll-mt-4 gap-4 px-6 py-6 max-md:px-4 md:grid-cols-[260px_minmax(0,1fr)]" aria-labelledby="projection-title">
       {@render section("projection-title", "Projection defaults", "Saved to your account. The Projection page starts from these.")}
       <div>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -224,7 +288,7 @@
       </div>
     </section>
 
-    <section class="grid gap-4 px-6 py-6 md:grid-cols-[260px_minmax(0,1fr)]" aria-labelledby="data-title">
+    <section id="data" class="grid scroll-mt-4 gap-4 px-6 py-6 max-md:px-4 md:grid-cols-[260px_minmax(0,1fr)]" aria-labelledby="data-title">
       {@render section("data-title", "Your data", "Delete the regular income and expenses you entered by hand. Bank transactions aren't affected.")}
       <div class="flex flex-wrap items-start gap-2">
         <Button variant="destructive" onclick={askClearIncome}>Delete all income entries</Button>
@@ -232,6 +296,15 @@
       </div>
     </section>
   </div>
+
+  <!-- The sidebar has sign out on larger screens; phones have no sidebar. -->
+  <button
+    type="button"
+    onclick={handleLogout}
+    class="mt-3.5 h-12 w-full rounded-[10px] border border-control bg-panel font-semibold text-ink md:hidden"
+  >
+    Sign out
+  </button>
 </div>
 
 <DeleteModal

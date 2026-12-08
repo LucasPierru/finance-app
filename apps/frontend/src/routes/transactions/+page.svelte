@@ -21,6 +21,8 @@
 </script>
 
 <script lang="ts">
+  import { ChevronDown } from "lucide-svelte";
+  import PickerSheet from "#lib/components/shell/PickerSheet.svelte";
   import { page } from "$app/state";
   import { goto, refreshAll } from "$app/navigation";
   import { onMount } from "svelte";
@@ -184,6 +186,18 @@
     goto(page.url.href, { replace: true, refreshAll: true });
   }
 
+  // The last two years, for the phone's month sheet.
+  let monthSheetOpen = $state(false);
+  const phoneMonths = Array.from({ length: 25 }, (_, i) => {
+    const now = new Date();
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    return {
+      value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
+      label: d.toLocaleDateString("en-CA", { month: "short", year: "numeric" }),
+      note: i === 0 ? "This month" : undefined,
+    };
+  });
+
   onMount(() => {
     searchInput = filters.search;
   });
@@ -196,10 +210,12 @@
 </script>
 
 <div class="animate-fade-up">
-  <header class="mb-[18px] flex flex-wrap items-end justify-between gap-4">
+  <header class="mb-[18px] flex items-center justify-between gap-4 md:flex-wrap md:items-end">
     <div>
-      <h1 class="font-display text-[28px] leading-[1.1] font-semibold tracking-[-0.02em] md:text-[32px]">Transactions</h1>
-      <p class="text-sm text-subtle">
+      <h1 class="font-display text-[28px] leading-[1.1] font-semibold tracking-[-0.02em] md:text-[32px]">
+        <span class="md:hidden">Activity</span><span class="max-md:hidden">Transactions</span>
+      </h1>
+      <p class="text-sm text-subtle max-md:hidden">
         {[
           monthTitle,
           pagedTransactions && viewMode === "transactions" && !hasFilters ? `${pagedTransactions.total} transaction${pagedTransactions.total === 1 ? "" : "s"}` : "",
@@ -207,15 +223,23 @@
         ].filter(Boolean).join(" · ")}
       </p>
     </div>
-    <div class="flex flex-wrap gap-2.5">
+    <div class="flex items-center gap-2.5 md:flex-wrap">
+      <!-- Phones: the month here (the filter row has no room for it); sync is pull-to-refresh. -->
+      <button type="button" onclick={() => (monthSheetOpen = true)} class="flex h-11 items-center gap-1 px-1 text-sm text-subtle md:hidden">
+        {phoneMonths.find((m) => m.value === (filters.month || getMonthKey(new Date())))?.label ?? filters.month}
+        <ChevronDown class="h-4 w-4" aria-hidden="true" />
+        <span class="sr-only">, change month</span>
+      </button>
       {#if bankState.connected}
-        <Button variant="outline" size="lg" onclick={handleSync} disabled={syncing}>{syncing ? "Syncing…" : "Sync now"}</Button>
+        <Button variant="outline" size="lg" onclick={handleSync} disabled={syncing} class="max-md:hidden">{syncing ? "Syncing…" : "Sync now"}</Button>
       {/if}
-      <Button size="lg" onclick={() => createTransactionRequest.update((n) => n + 1)}>
-        <span class="sm:hidden">Add</span><span class="hidden sm:inline">Add transaction</span>
+      <Button size="lg" onclick={() => createTransactionRequest.update((n) => n + 1)} aria-label="Add transaction" class="max-md:h-11 max-md:w-11 max-md:rounded-full max-md:p-0">
+        <span aria-hidden="true" class="text-2xl leading-none md:hidden">+</span><span class="max-md:hidden">Add transaction</span>
       </Button>
     </div>
   </header>
+
+  <PickerSheet bind:open={monthSheetOpen} title="Month" options={phoneMonths} value={filters.month || getMonthKey(new Date())} onselect={handleMonthChange} />
 
   <BankEntriesPanel
     connected={bankState.connected}

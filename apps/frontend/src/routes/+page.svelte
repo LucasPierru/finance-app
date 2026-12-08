@@ -121,14 +121,20 @@
   // The same spending, by category, so a transaction filed in the wrong category stands out.
   const unbudgeted = $derived(unbudgetedByCategory(plan, current, page.data.allCategories ?? [], monthKey));
   const everythingElse = $derived(Math.max((current?.totalExpenses ?? 0) - lines.reduce((sum, l) => sum + l.spent, 0), 0));
-  // A bank that needs a new sign-in stays flagged after a reload, not only right after a sync.
-  const syncErrors = $derived.by(() => {
-    const errors = [...($bankState.syncErrors ?? [])];
-    for (const c of $bankState.connections) {
-      const message = `${c.institutionName ?? "A bank"} needs you to sign in again. Reconnect it in Settings.`;
-      if (c.loginRequired && !errors.includes(message)) errors.push(message);
+  // Banks that didn't sync. One that needs a new sign-in stays flagged after a reload (the
+  // connection's flag), not only right after a sync, so the server's message for it is skipped.
+  type BankAlert = { text: string; short: string; action: string };
+  const bankAlerts = $derived.by<BankAlert[]>(() => {
+    const alerts: BankAlert[] = $bankState.connections
+      .filter((c) => c.loginRequired)
+      .map((c) => {
+        const name = c.institutionName ?? "A bank";
+        return { text: `${name} needs you to sign in again. Reconnect it in Settings.`, short: `${name} needs you to sign in`, action: "Reconnect" };
+      });
+    for (const error of $bankState.syncErrors ?? []) {
+      if (!error.includes("needs you to sign in again")) alerts.push({ text: error, short: error, action: "Settings" });
     }
-    return errors;
+    return alerts;
   });
   const lastSync = $derived(
     bank.lastSyncAt
@@ -144,6 +150,16 @@
       ? `${new Date().toLocaleDateString("en-CA", { weekday: "long", month: "short", day: "numeric" })} · day ${clock.elapsed} of ${clock.days}`
       : `${clock.days} days`,
   );
+
+  // Phones: "Day 19 of 30 · synced 9:42".
+  const shortDayLine = $derived(
+    [clock.isCurrent ? `Day ${clock.elapsed} of ${clock.days}` : `${clock.days} days`, lastSync ? `synced ${lastSync}` : ""]
+      .filter(Boolean)
+      .join(" · "),
+  );
+
+  /** Lines shown on a phone; "All N lines" leads to the rest. */
+  const PHONE_LINES = 4;
 
   function monthHref(key: string) {
     const params = new URLSearchParams(page.url.search);
@@ -176,27 +192,26 @@
 <svelte:head><title>Overview · Runway</title></svelte:head>
 
 <div class="flex flex-col gap-5">
-  <header class="flex flex-wrap items-center justify-between gap-4">
+  <header class="flex items-center justify-between gap-4 md:flex-wrap">
     <div class="flex items-center gap-2">
       <a
         href={monthHref(previousKey)}
         aria-label="Previous month"
-        class="grid h-11 w-11 place-items-center rounded-md border border-control bg-panel text-ink hover:bg-panel-2"
+        class="grid h-11 w-11 place-items-center rounded-md text-ink hover:bg-panel-2 md:border md:border-control md:bg-panel"
       >
         <span aria-hidden="true" class="-mt-1 font-sans text-[28px] leading-none">‹</span>
       </a>
       <div>
         <h1 class="font-display text-[28px] leading-tight font-semibold tracking-[-0.02em] md:text-[32px]">
-          {monthLong}
-          {monthDate.getFullYear()}
+          {monthLong}<span class="max-md:hidden"> {monthDate.getFullYear()}</span>
         </h1>
-        <p class="text-sm text-subtle">{todayLine}</p>
+        <p class="text-sm text-subtle"><span class="max-md:hidden">{todayLine}</span><span class="md:hidden">{shortDayLine}</span></p>
       </div>
       {#if clock.isCurrent}
         <span
           aria-hidden="true"
           title="This is the current month"
-          class="grid h-11 w-11 cursor-not-allowed place-items-center rounded-md border border-control bg-panel text-ink opacity-45"
+          class="grid h-11 w-11 cursor-not-allowed place-items-center rounded-md border border-control bg-panel text-ink opacity-45 max-md:hidden"
         >
           <span aria-hidden="true" class="-mt-1 font-sans text-[28px] leading-none">›</span>
         </span>
@@ -204,20 +219,21 @@
         <a
           href={monthHref(nextKey)}
           aria-label="Next month"
-          class="grid h-11 w-11 place-items-center rounded-md border border-control bg-panel text-ink hover:bg-panel-2"
+          class="grid h-11 w-11 place-items-center rounded-md text-ink hover:bg-panel-2 md:border md:border-control md:bg-panel"
         >
           <span aria-hidden="true" class="-mt-1 font-sans text-[28px] leading-none">›</span>
         </a>
       {/if}
     </div>
-    <div class="flex w-full flex-wrap items-center justify-end gap-2.5 sm:w-auto">
+    <div class="flex shrink-0 items-center justify-end gap-2.5">
       {#if bank.connected}
-        {#if lastSync}<span class="mr-auto text-sm text-subtle sm:mr-0">Synced {lastSync}</span>{/if}
+        <!-- Phones sync by pulling the page down; the time is in the line under the month. -->
+        {#if lastSync}<span class="text-sm text-subtle max-md:hidden">Synced {lastSync}</span>{/if}
         <button
           type="button"
           onclick={sync}
           disabled={$bankLoading}
-          class="h-11 rounded-md border border-control bg-panel px-4 font-semibold hover:bg-panel-2 disabled:opacity-60"
+          class="h-11 rounded-md border border-control bg-panel px-4 font-semibold hover:bg-panel-2 disabled:opacity-60 max-md:hidden"
         >
           {$bankLoading ? "Syncing…" : "Sync now"}
         </button>
@@ -225,20 +241,31 @@
       <button
         type="button"
         onclick={addTransaction}
-        class="h-11 rounded-md bg-ink px-4 font-semibold text-canvas hover:opacity-90"
+        aria-label="Add transaction"
+        class="grid h-11 w-11 place-items-center rounded-full bg-ink font-semibold text-canvas hover:opacity-90 md:w-auto md:rounded-md md:px-4"
       >
-        <span class="sm:hidden">Add</span><span class="hidden sm:inline">Add transaction</span>
+        <span aria-hidden="true" class="text-2xl leading-none md:hidden">+</span><span class="max-md:hidden">Add transaction</span>
       </button>
     </div>
   </header>
 
-  {#if syncErrors.length > 0 || showSetup}
-    <div class="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-3">
-      {#each syncErrors as error, i (i)}
-        <div class="flex flex-wrap items-center gap-3 rounded-[10px] border border-signal-line bg-signal-soft px-4 py-3" role="alert">
+  {#if bankAlerts.length > 0 || showSetup}
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-3">
+      {#each bankAlerts as alert, i (i)}
+        <div class="flex flex-wrap items-center gap-3 rounded-[10px] border border-signal-line bg-signal-soft px-4 py-3 max-md:hidden" role="alert">
           <span class="h-2.5 w-2.5 shrink-0 rounded-full bg-signal" aria-hidden="true"></span>
-          <span class="min-w-0 flex-[1_1_220px]"><b>A bank didn’t sync.</b> {error}</span>
+          <span class="min-w-0 flex-[1_1_220px]"><b>A bank didn’t sync.</b> {alert.text}</span>
           <a href="/settings" class="inline-flex h-11 items-center rounded-md bg-ink px-3.5 font-semibold text-canvas">Open Settings</a>
+        </div>
+        <div role="alert" class="md:hidden">
+          <a
+            href="/settings"
+            class="flex min-h-11 items-center gap-2.5 rounded-[10px] border border-signal-line bg-signal-soft px-3 py-2.5 text-sm text-signal-text"
+          >
+            <span class="h-2 w-2 shrink-0 rounded-full bg-signal" aria-hidden="true"></span>
+            <span class="min-w-0 flex-1">{alert.short}</span>
+            <b class="shrink-0 text-ink">{alert.action}</b>
+          </a>
         </div>
       {/each}
       {#if showSetup}
@@ -301,7 +328,24 @@
 
     <div class="flex min-w-0 flex-[1_1_300px] flex-col gap-5">
       {#if netWorth}
-        <section class="rounded-[10px] bg-nav p-6 text-nav-text" aria-labelledby="net-worth-title">
+        <a
+          href="/net-worth"
+          class="grid grid-cols-[minmax(0,1fr)_110px] items-center gap-x-3 rounded-[10px] bg-nav p-4 text-nav-text md:hidden"
+        >
+          <span>
+            <span class="block text-[13px] text-nav-muted">Net worth</span>
+            <span class="tabular block font-display text-[28px] leading-tight font-semibold">{formatMoney(netWorth.total)}</span>
+            {#if worthMonth !== null}
+              <span class="tabular block text-[13px] text-nav-muted">{formatMoney(worthMonth, { sign: "always" })} this month</span>
+            {/if}
+          </span>
+          {#if sparkline}
+            <svg width="110" height="44" viewBox="0 0 120 38" preserveAspectRatio="none" aria-hidden="true">
+              <path d={sparkline} fill="none" class="stroke-nav-accent" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+            </svg>
+          {/if}
+        </a>
+        <section class="rounded-[10px] bg-nav p-6 text-nav-text max-md:hidden" aria-labelledby="net-worth-title">
           <div class="flex items-baseline justify-between">
             <h2 id="net-worth-title" class="text-[15px] font-semibold">Net worth</h2>
             <a href="/net-worth" class="text-sm text-nav-accent underline hover:no-underline">Details</a>
@@ -361,16 +405,21 @@
       >
         <div class="mb-3.5 flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="budget-title" class="font-display text-xl font-semibold">
-            <a href="/budget" class="hover:text-data">Budget · {plan.name}</a>
+            <a href="/budget" class="hover:text-data">Budget<span class="max-md:hidden"> · {plan.name}</span></a>
           </h2>
-          <span class="text-sm text-subtle">
+          {#if lines.length > PHONE_LINES}
+            <a href="/budget" class="text-sm font-medium text-data md:hidden">All {lines.length} lines</a>
+          {/if}
+          <span class="text-sm text-subtle max-md:hidden">
             {#if clock.isCurrent}Tick marks {Math.round(clock.progress * 100)}% of the month ·{/if}
             {formatMoney(planLeft)} left in {lines.length} line{lines.length === 1 ? "" : "s"}
           </span>
         </div>
         <div class="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-x-8 gap-y-4">
-          {#each lines as line (line.id)}
-            <BudgetPaceBar {line} progress={clock.progress} />
+          {#each lines as line, i (line.id)}
+            <div class={i >= PHONE_LINES ? "max-md:hidden" : ""}>
+              <BudgetPaceBar {line} progress={clock.progress} />
+            </div>
           {/each}
         </div>
         {#if everythingElse > 0.5}

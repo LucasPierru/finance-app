@@ -2,8 +2,18 @@
 <html lang="en" data-theme="day">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="%sveltekit.assets%/favicon.png" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.png" sizes="64x64" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Installable: added to the home screen it opens full screen, like an app. -->
+    <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Runway" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#dff1f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#06222e" media="(prefers-color-scheme: dark)" />
     <script>
       // Set the theme before the first paint (see src/lib/stores/theme.ts), so Night doesn't flash Day.
       (function () {
